@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Event Planning App",
+    "slug": "event-planning-app",
+    "version": "1.0.0",
+    "owner": "srujan_kumar_21",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android"],
+    "assetBundlePatterns": [
+      "assets/**/*"
+    ],
+    "updates": {
+      "enabled": false,
+      "checkAutomatically": "never",
+      "fallbackToCacheTimeout": 0
+    },
+    "runtimeVersion": {
+      "policy": "nativeVersion"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#5C6BC0"
+      }
+    },
+    "web": {
+      "bundler": "webpack"
+    }
+  }
+}
