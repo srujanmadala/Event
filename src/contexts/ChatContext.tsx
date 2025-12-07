@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
-import { AIService, ChatSession, ChatMessage } from '../services/aiService';
+import { generateResponse, ChatSession, ChatMessage } from '../services/aiService';
 
 interface ChatContextType {
   activeSessions: ChatSession[];
@@ -120,15 +120,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         )
       );
 
-      // Generate AI response
-      const aiResponse = await AIService.generateResponse(
-        content,
+      // Generate AI response using Gemini API
+      const aiResponse = await generateResponse(
+        updatedMessages,
         {
           sessionType: session.session_type,
           eventId: session.event_id,
           conversationHistory: updatedMessages,
           userContext: session.context,
-        }
+        },
+        'chat'
       );
 
       const aiMessage: ChatMessage = {

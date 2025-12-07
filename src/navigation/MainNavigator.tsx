@@ -13,6 +13,7 @@ import BudgetPlanningScreen from '../screens/budget/BudgetPlanningScreen';
 import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
 import { AddOccasionScreen } from '../screens/notifications/AddOccasionScreen';
 import GiftRecommendationsScreen from '../screens/gifts/GiftRecommendationsScreen';
+import PersonalizedGiftScreen from '../screens/gifts/PersonalizedGiftScreen';
 import { CustomTabBar } from '../components/navigation/TabBar';
 import { FloatingChatButton } from '../components/chat/FloatingChatButton';
 import { NavigationParamList } from '../types';
@@ -70,6 +71,7 @@ export const MainNavigator: React.FC = () => {
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="AddOccasion" component={AddOccasionScreen} />
         <Stack.Screen name="GiftRecommendations" component={GiftRecommendationsScreen} />
+        <Stack.Screen name="PersonalizedGift" component={PersonalizedGiftScreen} />
         <Stack.Screen 
           name="Chat" 
           component={ChatScreen}

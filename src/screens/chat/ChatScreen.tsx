@@ -15,7 +15,7 @@ import { useChatContext } from '../../contexts/ChatContext';
 import { Header } from '../../components/navigation/Header';
 import { ChatBubble } from '../../components/chat/ChatBubble';
 import { ChatInput } from '../../components/chat/ChatInput';
-import { AIService, ChatMessage, ChatAction, ChatSession } from '../../services/aiService';
+import { generateResponse, ChatMessage, ChatAction, ChatSession } from '../../services/aiService';
 import { theme } from '../../theme';
 
 interface ChatScreenProps {
@@ -113,9 +113,9 @@ const ChatScreen: React.FC<ChatScreenProps> = () => {
       // Get current event context if available
       const currentEvent = eventId ? events.find(e => e.id === eventId) : null;
 
-      // Generate AI response
-      const aiResponse = await AIService.generateResponse(
-        content,
+      // Generate AI response using Gemini API
+      const aiResponse = await generateResponse(
+        updatedMessages,
         {
           sessionType,
           eventId,
@@ -124,7 +124,8 @@ const ChatScreen: React.FC<ChatScreenProps> = () => {
             currentEvent,
             recentEvents: events.slice(0, 3),
           }
-        }
+        },
+        'chat'
       );
 
       setIsTyping(false);

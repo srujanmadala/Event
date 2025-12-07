@@ -11,8 +11,8 @@ export const isSupabaseConfigured = () => {
     supabaseAnonKey &&
     supabaseUrl.startsWith('https://') &&
     supabaseUrl.includes('.supabase.co') &&
-    supabaseUrl !== 'your_supabase_project_url' &&
-    supabaseAnonKey !== 'your_supabase_anon_key' &&
+    supabaseUrl !== 'https://jamsylytpntbxtcumymi.supabase.co' &&
+    supabaseAnonKey !== 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImphbXN5bHR5cG50Ynh0Y3VteW1pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjIxNTY5NzEsImV4cCI6MjA3NzczMjk3MX0.fsolN_352ukanoQUmZeMwxwrKkvPu6ruJBB9FNaXEHM' &&
     supabaseAnonKey.length > 20
   );
 };

@@ -210,10 +210,7 @@ const DashboardScreen: React.FC = () => {
 
             <TouchableOpacity 
               style={styles.quickAccessCard}
-              onPress={() => {
-                openChat();
-                navigation.navigate('Chat' as never);
-              }}
+              onPress={() => navigation.navigate('PersonalizedGift' as never)}
             >
               <View style={[styles.quickAccessIcon, { backgroundColor: theme.colors.success[100] }]}>
                 <Ionicons name="gift" size={28} color={theme.colors.success[600]} />
