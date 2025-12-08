@@ -11,6 +11,10 @@ const OPENROUTER_MODEL = 'openai/gpt-5.1-codex-max';
 // Validate API key is configured
 if (!OPENROUTER_API_KEY) {
   console.warn('⚠️  EXPO_PUBLIC_OPENROUTER_API_KEY is not set in .env file. AI features will not work.');
+  console.warn('Available env vars:', Object.keys(process.env).filter(k => k.startsWith('EXPO_PUBLIC_')));
+} else {
+  // Log that API key is loaded (but don't log the actual key for security)
+  console.log('✅ OpenRouter API key loaded (length:', OPENROUTER_API_KEY.length, 'chars)');
 }
 
 export interface ChatMessage {
@@ -159,6 +163,13 @@ Provide helpful, concise, and actionable advice.`;
     let lastError: any = null;
     const maxRetries = 2;
     let retryDelay = 1000; // Start with 1 second
+
+    // Check if API key is configured before making requests
+    if (!OPENROUTER_API_KEY || OPENROUTER_API_KEY.trim() === '') {
+      console.error('❌ OpenRouter API key is empty or not loaded!');
+      console.error('Please ensure EXPO_PUBLIC_OPENROUTER_API_KEY is set in .env and restart Expo with: npm start -- --clear');
+      throw new Error('OpenRouter API key is not configured. Please set EXPO_PUBLIC_OPENROUTER_API_KEY in your .env file and restart the Expo server.');
+    }
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
