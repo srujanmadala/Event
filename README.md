@@ -62,9 +62,15 @@ For real authentication and data persistence, set up Supabase:
 Create a `.env` file:
 
 ```env
+# OpenRouter API (Required for AI features)
+EXPO_PUBLIC_OPENROUTER_API_KEY=your-openrouter-api-key-here
+
+# Supabase (Optional - for authentication and database)
 EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key-here
 ```
+
+**Note**: Copy `.env.example` to `.env` and fill in your API keys.
 
 ### 3. Run Database Migrations
 

@@ -3,9 +3,15 @@
  * Handles chatbot conversations and AI-powered features
  */
 
-const OPENROUTER_API_KEY = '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';
+// Get API key from environment variables
+const OPENROUTER_API_KEY = process.env.EXPO_PUBLIC_OPENROUTER_API_KEY || '';
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENROUTER_MODEL = 'openai/gpt-5.1-codex-max';
+
+// Validate API key is configured
+if (!OPENROUTER_API_KEY) {
+  console.warn('⚠️  EXPO_PUBLIC_OPENROUTER_API_KEY is not set in .env file. AI features will not work.');
+}
 
 export interface ChatMessage {
   id: string;
@@ -142,6 +148,11 @@ Provide helpful, concise, and actionable advice.`;
           content: msg.content,
         });
       });
+    }
+
+    // Check if API key is configured
+    if (!OPENROUTER_API_KEY) {
+      throw new Error('OpenRouter API key is not configured. Please set EXPO_PUBLIC_OPENROUTER_API_KEY in your .env file.');
     }
 
     // Make API call to OpenRouter with retry logic
