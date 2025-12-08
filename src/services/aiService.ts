@@ -162,6 +162,7 @@ Provide helpful, concise, and actionable advice.`;
             messages: openRouterMessages,
             temperature: mode === 'gift' ? 0.7 : 0.9,
             max_tokens: mode === 'gift' ? 4096 : 2048,
+            ...(mode === 'gift' ? { response_format: { type: 'json_object' } } : {}),
             reasoning: {
               enabled: true,
             },
@@ -286,23 +287,44 @@ function processOpenRouterResponse(data: any, mode: 'chat' | 'gift' | 'general')
 
   // Parse response based on mode
   if (mode === 'gift') {
-    try {
-      // Try multiple methods to extract JSON
-      let jsonString = '';
-      
-      // Method 1: Look for JSON in markdown code blocks
-      const codeBlockMatch = text.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
-      if (codeBlockMatch) {
-        jsonString = codeBlockMatch[1];
+    // For gift mode, the response should be JSON
+    // Try to parse it directly first
+    let jsonString = text.trim();
+    
+    // Remove markdown code blocks if present
+    const codeBlockMatch = jsonString.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+    if (codeBlockMatch) {
+      jsonString = codeBlockMatch[1];
+    } else {
+      // Try to find JSON object - use the entire text if it starts with {
+      if (jsonString.startsWith('{')) {
+        // Find the matching closing brace
+        let braceCount = 0;
+        let endIndex = -1;
+        for (let i = 0; i < jsonString.length; i++) {
+          if (jsonString[i] === '{') braceCount++;
+          if (jsonString[i] === '}') {
+            braceCount--;
+            if (braceCount === 0) {
+              endIndex = i + 1;
+              break;
+            }
+          }
+        }
+        if (endIndex > 0) {
+          jsonString = jsonString.substring(0, endIndex);
+        }
       } else {
-        // Method 2: Look for JSON object (greedy match)
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        // Look for JSON object anywhere in the text
+        const jsonMatch = jsonString.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           jsonString = jsonMatch[0];
         }
       }
-      
-      if (jsonString) {
+    }
+    
+    try {
+      if (jsonString && jsonString.trim().startsWith('{')) {
         // Try to fix common JSON issues
         // Remove trailing commas before closing braces/brackets
         jsonString = jsonString.replace(/,(\s*[}\]])/g, '$1');
@@ -327,21 +349,27 @@ function processOpenRouterResponse(data: any, mode: 'chat' | 'gift' | 'general')
           }
         }
         
-        const parsed = JSON.parse(jsonString);
-        console.log('Successfully parsed JSON from OpenRouter response');
-        
-        return {
-          message: parsed.summary || text,
-          confidence: 0.9,
-          actions: parsed.recommendations?.map((rec: any, idx: number) => ({
-            type: 'gift_recommendation',
-            label: rec.name,
-            data: rec,
-          })),
-        };
+        try {
+          const parsed = JSON.parse(jsonString);
+          console.log('Successfully parsed JSON from OpenRouter response');
+          
+          // For gift mode, return the raw JSON string so generateGiftRecommendations can parse it
+          return {
+            message: jsonString, // Return the JSON string, not the parsed summary
+            confidence: 0.9,
+            ...({ rawJson: parsed } as any), // Also include parsed version for reference
+          };
+        } catch (parseError: any) {
+          console.warn('Failed to parse extracted JSON:', parseError.message);
+          console.warn('JSON string (first 500 chars):', jsonString.substring(0, 500));
+          // Fall through to return text
+        }
+      } else {
+        // No JSON found, return text as-is
+        console.warn('No JSON found in gift response, returning text');
       }
     } catch (e: any) {
-      console.warn('Failed to parse gift JSON:', e.message);
+      console.warn('Failed to extract JSON from gift response:', e.message);
       console.warn('Response text (first 500 chars):', text.substring(0, 500));
       // Continue to return text response
     }
@@ -423,58 +451,57 @@ export const generateGiftRecommendations = async (
   summary: string;
 }> => {
   try {
-    // More concise prompt to avoid MAX_TOKENS error
-    const prompt = `Analyze this person description using NLP and recommend personalized gifts.
+    // Simplified, explicit prompt that requires JSON
+    const prompt = `You are a gift recommendation AI. Analyze the person and return ONLY valid JSON.
 
 Person: "${personDescription}"
 ${context?.occasionType ? `Occasion: ${context.occasionType}` : ''}
 ${context?.budget ? `Budget: $${context.budget}` : ''}
-${context?.recipientAge ? `Age: ${context.recipientAge}` : ''}
-${context?.recipientGender ? `Gender: ${context.recipientGender}` : ''}
 ${context?.relationship ? `Relationship: ${context.relationship}` : ''}
 
-Tasks:
-1. Extract: age, interests, hobbies, personality traits, lifestyle
-2. Understand: personality type, values, preferences
-3. Match: gifts to person's profile using semantic similarity
-4. Rank: by match score (0-50) = interests(0-10) + personality(0-10) + relationship(0-10) + occasion(0-10) + budget(0-10)
+IMPORTANT: You MUST return ONLY valid JSON. No explanations, no text before or after. Start with { and end with }.
 
-Return JSON only:
+Return this exact JSON structure:
 {
-  "analysis": {
-    "extractedEntities": {
-      "age": "age or life stage",
-      "lifeStage": "child/teen/young adult/adult/senior",
-      "interests": ["interest1", "interest2"],
-      "personalityTraits": ["trait1", "trait2"],
-      "lifestyle": "brief description",
-      "relationshipContext": "brief description"
-    },
-    "semanticInsights": "Brief NLP analysis summary"
-  },
   "recommendations": [
     {
       "name": "Gift Name",
-      "description": "Why this gift is perfect",
+      "description": "Brief description",
       "category": "Category",
-      "price": number,
-      "matchScore": 0-50,
-      "reasoning": "Why this matches the person",
+      "price": 50,
+      "matchScore": 45,
+      "reasoning": "Why this gift matches",
       "relevanceBreakdown": {
-        "interestsMatch": 0-10,
-        "personalityFit": 0-10,
-        "relationshipAppropriate": 0-10,
-        "occasionSuitable": 0-10,
-        "budgetAligned": 0-10
+        "interestsMatch": 9,
+        "personalityFit": 8,
+        "relationshipAppropriate": 9,
+        "occasionSuitable": 9,
+        "budgetAligned": 10
       }
     }
-  ],
-  "summary": "Brief summary"
+  ]
 }
 
-Provide 5-7 recommendations ranked by matchScore. Keep descriptions brief. Return valid JSON only.`;
+Provide 5-7 gift recommendations. Each recommendation must have: name, description, category, price (number), matchScore (0-50), reasoning, and relevanceBreakdown with all 5 scores (0-10 each).
+
+Return ONLY the JSON object, nothing else.`;
 
     const response = await generateResponse(prompt, context, 'gift');
+    
+    console.log('Full AI response message length:', response.message.length);
+    console.log('Response message preview (first 1000 chars):', response.message.substring(0, 1000));
+    console.log('Response message ending (last 500 chars):', response.message.substring(Math.max(0, response.message.length - 500)));
+    
+    // Check if response has rawJson (already parsed by processOpenRouterResponse)
+    if ((response as any).rawJson) {
+      const parsed = (response as any).rawJson;
+      console.log('Using pre-parsed JSON from processOpenRouterResponse');
+      return {
+        analysis: parsed.analysis || null,
+        recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+        summary: parsed.summary || response.message,
+      };
+    }
     
     // Try to parse JSON from response with improved extraction
     try {
@@ -484,15 +511,31 @@ Provide 5-7 recommendations ranked by matchScore. Keep descriptions brief. Retur
       const codeBlockMatch = response.message.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
       if (codeBlockMatch) {
         jsonString = codeBlockMatch[1];
+        console.log('Found JSON in code block');
       } else {
-        // Method 2: Look for JSON object
-        const jsonMatch = response.message.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          jsonString = jsonMatch[0];
+        // Method 2: Look for JSON object - use non-greedy match first
+        const jsonMatchNonGreedy = response.message.match(/\{[\s\S]*?\}/);
+        const jsonMatchGreedy = response.message.match(/\{[\s\S]*\}/);
+        
+        if (jsonMatchNonGreedy && jsonMatchGreedy) {
+          // Use the longer match (more likely to be complete)
+          jsonString = jsonMatchGreedy[0].length > jsonMatchNonGreedy[0].length 
+            ? jsonMatchGreedy[0] 
+            : jsonMatchNonGreedy[0];
+          console.log('Found JSON object (greedy match, length:', jsonString.length, ')');
+        } else if (jsonMatchGreedy) {
+          jsonString = jsonMatchGreedy[0];
+          console.log('Found JSON object (greedy only, length:', jsonString.length, ')');
+        } else if (jsonMatchNonGreedy) {
+          jsonString = jsonMatchNonGreedy[0];
+          console.log('Found JSON object (non-greedy only, length:', jsonString.length, ')');
         }
       }
       
       if (jsonString) {
+        console.log('Extracted JSON string length:', jsonString.length);
+        console.log('JSON string preview (first 500 chars):', jsonString.substring(0, 500));
+        
         // Clean up JSON string
         jsonString = jsonString.replace(/,(\s*[}\]])/g, '$1'); // Remove trailing commas
         
@@ -542,6 +585,52 @@ Provide 5-7 recommendations ranked by matchScore. Keep descriptions brief. Retur
             console.warn('Successfully parsed truncated JSON - some data may be incomplete');
           } else {
             console.log('Successfully parsed gift recommendations JSON');
+          }
+          
+          // Debug logging for recommendations
+          console.log('Parsed JSON structure:', {
+            hasRecommendations: 'recommendations' in parsed,
+            recommendationsType: Array.isArray(parsed.recommendations) ? 'array' : typeof parsed.recommendations,
+            recommendationsLength: Array.isArray(parsed.recommendations) ? parsed.recommendations.length : 'N/A',
+            recommendationsValue: parsed.recommendations,
+            firstRecommendation: Array.isArray(parsed.recommendations) && parsed.recommendations.length > 0 
+              ? JSON.stringify(parsed.recommendations[0]).substring(0, 200) 
+              : 'N/A',
+            hasAnalysis: 'analysis' in parsed,
+            allKeys: Object.keys(parsed),
+          });
+          
+          // If recommendations is not an array or is empty, try to extract it manually
+          if (!Array.isArray(parsed.recommendations) || parsed.recommendations.length === 0) {
+            console.warn('Recommendations array is missing or empty, attempting manual extraction');
+            
+            // Try to find recommendations array in the original JSON string
+            const recsArrayMatch = jsonString.match(/"recommendations"\s*:\s*\[([\s\S]*?)\]/);
+            if (recsArrayMatch) {
+              const recsContent = recsArrayMatch[1].trim();
+              console.log('Found recommendations array content:', recsContent.substring(0, 500));
+              
+              if (recsContent && recsContent.length > 0) {
+                // Try to parse individual recommendation objects
+                const recObjects = [];
+                const recPattern = /\{\s*"name"\s*:[\s\S]*?\}(?=\s*[,}\]])/g;
+                let match;
+                while ((match = recPattern.exec(recsContent)) !== null) {
+                  try {
+                    const recJson = match[0];
+                    const rec = JSON.parse(recJson);
+                    recObjects.push(rec);
+                  } catch (e) {
+                    console.warn('Failed to parse individual recommendation:', e.message);
+                  }
+                }
+                
+                if (recObjects.length > 0) {
+                  console.log('Successfully extracted', recObjects.length, 'recommendations manually');
+                  parsed.recommendations = recObjects;
+                }
+              }
+            }
           }
         } catch (parseError: any) {
           // If parsing still fails, try to extract partial data
@@ -593,11 +682,19 @@ Provide 5-7 recommendations ranked by matchScore. Keep descriptions brief. Retur
           console.warn('Extracted partial data from truncated response');
         }
         
-        return {
+        const result = {
           analysis: parsed.analysis || null,
-          recommendations: parsed.recommendations || [],
+          recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
           summary: parsed.summary || response.message,
         };
+        
+        console.log('Returning gift recommendations result:', {
+          recommendationsCount: result.recommendations.length,
+          hasAnalysis: !!result.analysis,
+          summaryLength: result.summary?.length || 0,
+        });
+        
+        return result;
       }
     } catch (e: any) {
       console.warn('Failed to parse gift recommendations JSON:', e.message);
