@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { supabase } from '../../../lib/supabase';
 
 export interface Vendor {
   id: string;
@@ -34,63 +35,38 @@ const initialState: VendorsState = {
 export const fetchTopRatedVendors = createAsyncThunk(
   'vendors/fetchTopRated',
   async () => {
-    // Mock data for now
-    return [
-      {
-        id: '1',
-        name: 'Sweet Dreams Bakery',
-        category: 'catering',
-        location: 'Manhattan, NYC',
-        price_range: '$$',
-        rating: 4.8,
-        description: 'Artisanal cakes and pastries for special occasions',
-        contact_info: {
-          phone: '+1-555-0123',
-          email: 'orders@sweetdreamsbakery.com',
-          website: 'https://sweetdreamsbakery.com',
-        },
-        tags: ['cakes', 'desserts', 'custom orders'],
-      },
-      {
-        id: '2',
-        name: 'Elegant Events Photography',
-        category: 'photography',
-        location: 'Brooklyn, NYC',
-        price_range: '$$$',
-        rating: 4.9,
-        description: 'Professional event photography with a creative touch',
-        contact_info: {
-          phone: '+1-555-0456',
-          email: 'info@eleganteventsphoto.com',
-          website: 'https://eleganteventsphoto.com',
-        },
-        tags: ['wedding', 'portrait', 'event photography'],
-      },
-    ];
+    const { data, error } = await supabase
+      .from('vendors')
+      .select('*')
+      .order('rating', { ascending: false })
+      .limit(20);
+
+    if (error) {
+      console.error('Error fetching vendors:', error);
+      throw new Error(error.message);
+    }
+
+    return data || [];
   }
 );
 
 export const searchVendors = createAsyncThunk(
   'vendors/search',
   async (query: string) => {
-    // Mock search for now
-    const allVendors = [
-      {
-        id: '1',
-        name: 'Sweet Dreams Bakery',
-        category: 'catering',
-        location: 'Manhattan, NYC',
-        price_range: '$$',
-        rating: 4.8,
-        description: 'Artisanal cakes and pastries for special occasions',
-        tags: ['cakes', 'desserts', 'custom orders'],
-      },
-    ];
+    const searchTerm = query.toLowerCase();
     
-    return allVendors.filter(vendor => 
-      vendor.name.toLowerCase().includes(query.toLowerCase()) ||
-      vendor.category.toLowerCase().includes(query.toLowerCase())
-    );
+    const { data, error } = await supabase
+      .from('vendors')
+      .select('*')
+      .or(`name.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,location.ilike.%${searchTerm}%`)
+      .order('rating', { ascending: false });
+
+    if (error) {
+      console.error('Error searching vendors:', error);
+      throw new Error(error.message);
+    }
+
+    return data || [];
   }
 );
 

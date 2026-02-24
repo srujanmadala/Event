@@ -4,6 +4,29 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
 
+console.log('🔧 Supabase Configuration:');
+console.log('  URL:', supabaseUrl);
+console.log('  Key present:', !!supabaseAnonKey);
+console.log('  Key length:', supabaseAnonKey.length);
+console.log('  URL valid:', supabaseUrl.startsWith('https://') && supabaseUrl.includes('.supabase.co'));
+
+// Test network connectivity to Supabase
+if (supabaseUrl) {
+  fetch(supabaseUrl + '/rest/v1/')
+    .then(response => {
+      console.log('🌐 Supabase reachability test:', {
+        status: response.status,
+        ok: response.ok,
+        statusText: response.statusText
+      });
+    })
+    .catch(error => {
+      console.error('❌ Supabase NOT reachable:', error.message);
+      console.error('   This means the project URL is invalid or the project doesn\'t exist');
+      console.error('   Please create a new Supabase project at https://supabase.com');
+    });
+}
+
 // Check if Supabase is properly configured
 export const isSupabaseConfigured = () => {
   return (
@@ -11,8 +34,6 @@ export const isSupabaseConfigured = () => {
     supabaseAnonKey &&
     supabaseUrl.startsWith('https://') &&
     supabaseUrl.includes('.supabase.co') &&
-    supabaseUrl !== 'https://jamsylytpntbxtcumymi.supabase.co' &&
-    supabaseAnonKey !== 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImphbXN5bHR5cG50Ynh0Y3VteW1pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjIxNTY5NzEsImV4cCI6MjA3NzczMjk3MX0.fsolN_352ukanoQUmZeMwxwrKkvPu6ruJBB9FNaXEHM' &&
     supabaseAnonKey.length > 20
   );
 };
@@ -48,18 +69,46 @@ export const signUp = async (email: string, password: string, fullName?: string)
     throw new Error('Supabase is not configured. Please add your credentials to .env file.');
   }
 
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: {
-        full_name: fullName,
-      },
-    },
-  });
+  console.log('🔐 Attempting signup with:', { email, hasPassword: !!password, fullName });
+  console.log('📡 Supabase URL:', supabaseUrl);
 
-  if (error) throw error;
-  return data;
+  try {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+        },
+      },
+    });
+
+    console.log('✅ Signup response:', { 
+      hasData: !!data, 
+      hasUser: !!data?.user,
+      hasError: !!error,
+      errorMessage: error?.message,
+      errorStatus: error?.status 
+    });
+
+    if (error) {
+      console.error('❌ Supabase signup error details:', {
+        message: error.message,
+        status: error.status,
+        name: error.name,
+      });
+      throw error;
+    }
+    
+    return data;
+  } catch (err: any) {
+    console.error('❌ Network/fetch error:', {
+      message: err.message,
+      name: err.name,
+      stack: err.stack?.split('\n')[0],
+    });
+    throw err;
+  }
 };
 
 // Helper function to sign in
@@ -236,59 +285,5 @@ export const mockEvents = [
   },
 ];
 
-export const mockVendors = [
-  {
-    id: '1',
-    name: 'Sweet Dreams Bakery',
-    category: 'catering',
-    location: 'Manhattan, NYC',
-    price_range: '$',
-    rating: 4.8,
-    description: 'Artisanal cakes and pastries for special occasions',
-    contact_info: {
-      phone: '+1-555-0123',
-      email: 'orders@sweetdreamsbakery.com',
-      website: 'https://sweetdreamsbakery.com',
-    },
-    tags: ['cakes', 'desserts', 'custom orders'],
-    images: [],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: '2',
-    name: 'Elegant Events Photography',
-    category: 'photography',
-    location: 'Brooklyn, NYC',
-    price_range: '$$',
-    rating: 4.9,
-    description: 'Professional event photography with a creative touch',
-    contact_info: {
-      phone: '+1-555-0456',
-      email: 'info@eleganteventsphoto.com',
-      website: 'https://eleganteventsphoto.com',
-    },
-    tags: ['wedding', 'portrait', 'event photography'],
-    images: [],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: '3',
-    name: 'Blooming Gardens Florist',
-    category: 'florist',
-    location: 'Queens, NYC',
-    price_range: '$',
-    rating: 4.7,
-    description: 'Fresh flowers and custom arrangements for any occasion',
-    contact_info: {
-      phone: '+1-555-0789',
-      email: 'orders@bloominggardens.com',
-      website: 'https://bloominggardens.com',
-    },
-    tags: ['flowers', 'bouquets', 'centerpieces'],
-    images: [],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
+// Note: Vendor data is now fetched from Supabase database
+// See src/store/slices/vendorsSlice.ts for implementation

@@ -1,20 +1,20 @@
 /**
- * AI Service using OpenRouter API
+ * AI Service using Groq API
  * Handles chatbot conversations and AI-powered features
  */
 
 // Get API key from environment variables
-const OPENROUTER_API_KEY = process.env.EXPO_PUBLIC_OPENROUTER_API_KEY || '';
-const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_MODEL = 'openai/gpt-5.1-codex-max';
+const GROQ_API_KEY = process.env.EXPO_PUBLIC_GROQ_API_KEY || '';
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODEL = 'llama-3.3-70b-versatile';
 
 // Validate API key is configured
-if (!OPENROUTER_API_KEY) {
-  console.warn('⚠️  EXPO_PUBLIC_OPENROUTER_API_KEY is not set in .env file. AI features will not work.');
+if (!GROQ_API_KEY) {
+  console.warn('⚠️  EXPO_PUBLIC_GROQ_API_KEY is not set in .env file. AI features will not work.');
   console.warn('Available env vars:', Object.keys(process.env).filter(k => k.startsWith('EXPO_PUBLIC_')));
 } else {
   // Log that API key is loaded (but don't log the actual key for security)
-  console.log('✅ OpenRouter API key loaded (length:', OPENROUTER_API_KEY.length, 'chars)');
+  console.log('✅ Groq API key loaded (length:', GROQ_API_KEY.length, 'chars)');
 }
 
 export interface ChatMessage {
@@ -155,8 +155,8 @@ Provide helpful, concise, and actionable advice.`;
     }
 
     // Check if API key is configured
-    if (!OPENROUTER_API_KEY) {
-      throw new Error('OpenRouter API key is not configured. Please set EXPO_PUBLIC_OPENROUTER_API_KEY in your .env file.');
+    if (!GROQ_API_KEY) {
+      throw new Error('Groq API key is not configured. Please set EXPO_PUBLIC_GROQ_API_KEY in your .env file.');
     }
 
     // Make API call to OpenRouter with retry logic
@@ -165,29 +165,26 @@ Provide helpful, concise, and actionable advice.`;
     let retryDelay = 1000; // Start with 1 second
 
     // Check if API key is configured before making requests
-    if (!OPENROUTER_API_KEY || OPENROUTER_API_KEY.trim() === '') {
-      console.error('❌ OpenRouter API key is empty or not loaded!');
-      console.error('Please ensure EXPO_PUBLIC_OPENROUTER_API_KEY is set in .env and restart Expo with: npm start -- --clear');
-      throw new Error('OpenRouter API key is not configured. Please set EXPO_PUBLIC_OPENROUTER_API_KEY in your .env file and restart the Expo server.');
+    if (!GROQ_API_KEY || GROQ_API_KEY.trim() === '') {
+      console.error('❌ Groq API key is empty or not loaded!');
+      console.error('Please ensure EXPO_PUBLIC_GROQ_API_KEY is set in .env and restart Expo with: npm start -- --clear');
+      throw new Error('Groq API key is not configured. Please set EXPO_PUBLIC_GROQ_API_KEY in your .env file and restart the Expo server.');
     }
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const response = await fetch(OPENROUTER_API_URL, {
+        const response = await fetch(GROQ_API_URL, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
+            'Authorization': `Bearer ${GROQ_API_KEY}`,
           },
           body: JSON.stringify({
-            model: OPENROUTER_MODEL,
+            model: GROQ_MODEL,
             messages: openRouterMessages,
             temperature: mode === 'gift' ? 0.7 : 0.9,
             max_tokens: mode === 'gift' ? 4096 : 2048,
             ...(mode === 'gift' ? { response_format: { type: 'json_object' } } : {}),
-            reasoning: {
-              enabled: true,
-            },
           }),
         });
 
@@ -212,10 +209,10 @@ Provide helpful, concise, and actionable advice.`;
           }
           
           // Handle other API errors
-          console.error('OpenRouter API Error:', JSON.stringify(errorData, null, 2));
+          console.error('Groq API Error:', JSON.stringify(errorData, null, 2));
           throw new Error(
             errorData.error?.message || 
-            `OpenRouter API error: ${response.status}`
+            `Groq API error: ${response.status}`
           );
         }
 
@@ -223,7 +220,7 @@ Provide helpful, concise, and actionable advice.`;
         const data = await response.json();
         
         // Log response for debugging
-        console.log('OpenRouter API Response received:', {
+        console.log('Groq API Response received:', {
           hasChoices: !!data.choices,
           choicesLength: data.choices?.length || 0,
           firstChoice: data.choices?.[0] ? {
@@ -233,7 +230,7 @@ Provide helpful, concise, and actionable advice.`;
           } : null,
         });
         
-        return processOpenRouterResponse(data, mode);
+        return processGroqResponse(data, mode);
         
       } catch (error: any) {
         lastError = error;
@@ -276,12 +273,12 @@ Provide helpful, concise, and actionable advice.`;
 };
 
 /**
- * Process OpenRouter API response
+ * Process Groq API response
  */
-function processOpenRouterResponse(data: any, mode: 'chat' | 'gift' | 'general'): AIResponse {
+function processGroqResponse(data: any, mode: 'chat' | 'gift' | 'general'): AIResponse {
   // Check response structure
   if (!data || !data.choices || !Array.isArray(data.choices) || data.choices.length === 0) {
-    console.error('Invalid OpenRouter response structure:', data);
+    console.error('Invalid Groq response structure:', data);
     throw new Error('Invalid response: No choices found');
   }
   
@@ -297,7 +294,7 @@ function processOpenRouterResponse(data: any, mode: 'chat' | 'gift' | 'general')
     }
   }
   
-  // Extract text from OpenRouter response
+  // Extract text from Groq response
   const text = choice.message?.content;
   
   if (!text || typeof text !== 'string' || text.trim().length === 0) {
@@ -373,7 +370,7 @@ function processOpenRouterResponse(data: any, mode: 'chat' | 'gift' | 'general')
         
         try {
           const parsed = JSON.parse(jsonString);
-          console.log('Successfully parsed JSON from OpenRouter response');
+          console.log('Successfully parsed JSON from Groq response');
           
           // For gift mode, return the raw JSON string so generateGiftRecommendations can parse it
           return {
@@ -514,10 +511,10 @@ Return ONLY the JSON object, nothing else.`;
     console.log('Response message preview (first 1000 chars):', response.message.substring(0, 1000));
     console.log('Response message ending (last 500 chars):', response.message.substring(Math.max(0, response.message.length - 500)));
     
-    // Check if response has rawJson (already parsed by processOpenRouterResponse)
+    // Check if response has rawJson (already parsed by processGroqResponse)
     if ((response as any).rawJson) {
       const parsed = (response as any).rawJson;
-      console.log('Using pre-parsed JSON from processOpenRouterResponse');
+      console.log('Using pre-parsed JSON from processGroqResponse');
       return {
         analysis: parsed.analysis || null,
         recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],

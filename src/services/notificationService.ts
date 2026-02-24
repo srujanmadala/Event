@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import * as Notifications from 'expo-notifications';
+import { NotificationsAPI as Notifications, hasNativeNotifications, getNotificationInfo } from './notificationServiceWrapper';
 import { Platform } from 'react-native';
 
 export interface OccasionReminder {
@@ -39,8 +39,24 @@ export interface ScheduledNotification {
 }
 
 export class NotificationService {
+  // Check notification availability
+  static getAvailabilityInfo() {
+    return getNotificationInfo();
+  }
+
+  static isNativeAvailable() {
+    return hasNativeNotifications;
+  }
+
   // Configure notification behavior
   static async initialize() {
+    const info = getNotificationInfo();
+    if (!info.available) {
+      console.warn('Notifications not available:', info.message);
+      console.log('Suggestion:', info.suggestion);
+      return false;
+    }
+
     await Notifications.setNotificationHandler({
       handleNotification: async () => ({
         shouldShowAlert: true,
@@ -153,17 +169,67 @@ export class NotificationService {
     }
   }
 
+  // Update occasion reminder
+  static async updateOccasionReminder(
+    id: string, 
+    updates: Partial<Omit<OccasionReminder, 'id' | 'user_id' | 'created_at' | 'updated_at'>>
+  ): Promise<OccasionReminder | null> {
+    try {
+      const { data, error } = await supabase
+        .from('occasion_reminders')
+        .update({
+          ...updates,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      // Reschedule notifications for this occasion
+      if (data) {
+        await this.scheduleOccasionNotifications(data);
+      }
+
+      return data;
+    } catch (error) {
+      console.error('Error updating occasion reminder:', error);
+      return null;
+    }
+  }
+
+  // Delete occasion reminder
+  static async deleteOccasionReminder(id: string): Promise<boolean> {
+    try {
+      const { error } = await supabase
+        .from('occasion_reminders')
+        .delete()
+        .eq('id', id);
+
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error('Error deleting occasion reminder:', error);
+      return false;
+    }
+  }
+
   // Get upcoming occasions (next 30 days)
   static async getUpcomingOccasions(userId: string): Promise<Array<OccasionReminder & { days_until: number; formatted_date: string }>> {
     try {
       const reminders = await this.getUserOccasionReminders(userId);
       const now = new Date();
+      now.setHours(0, 0, 0, 0); // Reset to start of day for accurate comparison
       const upcoming: Array<OccasionReminder & { days_until: number; formatted_date: string }> = [];
 
       reminders.forEach(reminder => {
         const occasionDate = this.getNextOccasionDate(reminder);
-        const daysUntil = Math.ceil((occasionDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+        occasionDate.setHours(0, 0, 0, 0);
+        
+        const daysUntil = Math.floor((occasionDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
+        // Include today (0) through 30 days ahead
         if (daysUntil >= 0 && daysUntil <= 30) {
           upcoming.push({
             ...reminder,
@@ -187,6 +253,7 @@ export class NotificationService {
   // Get next occurrence date for an occasion
   private static getNextOccasionDate(reminder: OccasionReminder): Date {
     const now = new Date();
+    now.setHours(0, 0, 0, 0); // Reset time to start of day
     
     if (!reminder.is_recurring) {
       return new Date(reminder.date);
@@ -195,8 +262,9 @@ export class NotificationService {
     // For recurring occasions, find next occurrence
     const [month, day] = reminder.date.split('-').map(Number);
     let nextDate = new Date(now.getFullYear(), month - 1, day);
+    nextDate.setHours(0, 0, 0, 0);
 
-    // If the date has passed this year, move to next year
+    // If the date has passed this year (or is same day but we want to include today), move to next year
     if (nextDate < now) {
       nextDate = new Date(now.getFullYear() + 1, month - 1, day);
     }
@@ -361,39 +429,6 @@ export class NotificationService {
   }
 
   // Update occasion reminder
-  static async updateOccasionReminder(reminderId: string, updates: Partial<OccasionReminder>): Promise<boolean> {
-    try {
-      const { error } = await supabase
-        .from('occasion_reminders')
-        .update({
-          ...updates,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', reminderId);
-
-      if (!error) {
-        // Reschedule notifications if needed
-        const { data: reminder } = await supabase
-          .from('occasion_reminders')
-          .select('*')
-          .eq('id', reminderId)
-          .single();
-
-        if (reminder) {
-          // Cancel existing notifications
-          await this.cancelOccasionNotifications(reminderId);
-          // Schedule new ones
-          await this.scheduleOccasionNotifications(reminder);
-        }
-      }
-
-      return !error;
-    } catch (error) {
-      console.error('Error updating occasion reminder:', error);
-      return false;
-    }
-  }
-
   // Cancel notifications for an occasion
   private static async cancelOccasionNotifications(occasionId: string): Promise<void> {
     try {
@@ -419,23 +454,6 @@ export class NotificationService {
       }
     } catch (error) {
       console.error('Error cancelling occasion notifications:', error);
-    }
-  }
-
-  // Delete occasion reminder
-  static async deleteOccasionReminder(reminderId: string): Promise<boolean> {
-    try {
-      await this.cancelOccasionNotifications(reminderId);
-      
-      const { error } = await supabase
-        .from('occasion_reminders')
-        .delete()
-        .eq('id', reminderId);
-
-      return !error;
-    } catch (error) {
-      console.error('Error deleting occasion reminder:', error);
-      return false;
     }
   }
 

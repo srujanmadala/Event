@@ -1,4 +1,6 @@
 import { generateGiftRecommendations } from './aiService';
+import { HybridRecommendationEngine, UserGiftInteraction, GiftFeatures } from './ml/collaborativeFiltering';
+import { supabase } from '../../lib/supabase';
 
 export interface GiftRecommendation {
   id: string;
@@ -36,6 +38,194 @@ export interface NLPAnalysis {
 }
 
 export const GiftRecommendationService = {
+  // Hybrid recommendation engine instance (internal use)
+  hybridEngine: null as HybridRecommendationEngine | null,
+
+  /**
+   * Initialize the ML recommendation engine with historical data
+   */
+  async initializeMLEngine(userId: string): Promise<void> {
+    try {
+      if (!supabase) {
+        console.warn('Supabase not initialized, skipping ML engine initialization');
+        return;
+      }
+
+      this.hybridEngine = new HybridRecommendationEngine();
+      
+      // Load historical interaction data
+      const { data: interactions, error } = await supabase
+        .from('gift_interactions')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      
+      if (error) {
+        console.error('Error loading interactions:', error);
+        return;
+      }
+      
+      // Train the model
+      const formattedInteractions: UserGiftInteraction[] = (interactions || []).map((int: any) => ({
+        userId: int.user_id,
+        giftId: int.gift_id,
+        interactionType: int.interaction_type,
+        rating: int.rating,
+        timestamp: int.created_at,
+      }));
+      
+      this.hybridEngine.train(formattedInteractions);
+      console.log('✅ ML recommendation engine initialized with', formattedInteractions.length, 'interactions');
+    } catch (error) {
+      console.error('Error initializing ML engine:', error);
+    }
+  },
+
+  /**
+   * Get ML-enhanced gift recommendations combining AI NLP with collaborative filtering
+   */
+  async getMLEnhancedRecommendations(
+    userId: string,
+    personDescription: string,
+    context?: {
+      occasionType?: string;
+      budget?: number;
+      recipientAge?: number;
+      recipientGender?: string;
+      relationship?: string;
+    }
+  ): Promise<GiftRecommendation[]> {
+    try {
+      // Initialize ML engine if not already done
+      if (!this.hybridEngine) {
+        await this.initializeMLEngine(userId);
+      }
+
+      // Step 1: Get AI-powered NLP recommendations
+      const aiRecommendations = await this.getGiftRecommendations(personDescription, context);
+      
+      // Step 2: Get user preferences for content-based filtering
+      const userPreferences = await this.getUserPreferences(userId);
+      
+      // Step 3: If we have ML engine and sufficient data, blend with ML recommendations
+      if (this.hybridEngine && aiRecommendations.length > 0) {
+        const mlRecommendations = this.hybridEngine.getRecommendations(
+          userId,
+          userPreferences,
+          aiRecommendations.map(gift => ({
+            id: gift.id,
+            category: gift.category,
+            priceRange: this.getPriceRange(gift.price),
+            occasion: [gift.occasion],
+            tags: [],
+          })),
+          {
+            count: 10,
+            collaborativeWeight: 0.4, // Weight ML collaborative filtering
+            contentWeight: 0.2, // Weight content-based filtering
+          }
+        );
+        
+        // Blend AI NLP scores with ML scores
+        const blendedRecommendations = aiRecommendations.map(gift => {
+          const mlRec = mlRecommendations.find(r => r.giftId === gift.id);
+          const mlScore = mlRec ? mlRec.score * 50 : 0; // Convert to 0-50 range
+          const aiScore = gift.matchScore || 0;
+          
+          // Weighted blend: 60% AI NLP, 40% ML collaborative/content filtering
+          const finalScore = aiScore * 0.6 + mlScore * 0.4;
+          
+          return {
+            ...gift,
+            matchScore: Math.round(finalScore),
+            mlEnhanced: !!mlRec,
+          };
+        });
+        
+        // Re-sort by blended score
+        return blendedRecommendations.sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));
+      }
+      
+      // Fallback to pure AI recommendations
+      return aiRecommendations;
+    } catch (error) {
+      console.error('Error getting ML-enhanced recommendations:', error);
+      return [];
+    }
+  },
+
+  /**
+   * Get user preferences for content-based filtering
+   */
+  async getUserPreferences(userId: string): Promise<any> {
+    try {
+      if (!supabase) {
+        return this.getDefaultPreferences();
+      }
+
+      const { data: user, error } = await supabase
+        .from('users')
+        .select('profile_preferences')
+        .eq('id', userId)
+        .single();
+      
+      if (error || !user?.profile_preferences) {
+        return this.getDefaultPreferences();
+      }
+      
+      return {
+        favoriteCategories: user.profile_preferences.favorite_gift_categories || [],
+        priceRangePreference: user.profile_preferences.price_range_preference || 'medium',
+        preferredOccasions: user.profile_preferences.preferred_occasions || [],
+        searchHistory: user.profile_preferences.recent_searches || [],
+      };
+    } catch (error) {
+      console.error('Error getting user preferences:', error);
+      return this.getDefaultPreferences();
+    }
+  },
+
+  getDefaultPreferences(): any {
+    return {
+      favoriteCategories: [],
+      priceRangePreference: 'medium',
+      preferredOccasions: [],
+      searchHistory: [],
+    };
+  },
+
+  getPriceRange(price: number): 'low' | 'medium' | 'high' {
+    if (price < 50) return 'low';
+    if (price < 200) return 'medium';
+    return 'high';
+  },
+
+  /**
+   * Track gift interaction for collaborative filtering
+   */
+  async trackGiftInteraction(
+    userId: string,
+    giftId: string,
+    interactionType: 'viewed' | 'purchased' | 'favorited' | 'rated',
+    rating?: number
+  ): Promise<void> {
+    try {
+      if (!supabase) return;
+
+      await supabase.from('gift_interactions').insert({
+        user_id: userId,
+        gift_id: giftId,
+        interaction_type: interactionType,
+        rating: rating,
+        created_at: new Date().toISOString(),
+      });
+      
+      console.log('✅ Tracked gift interaction:', interactionType);
+    } catch (error) {
+      console.error('Error tracking gift interaction:', error);
+    }
+  },
+
   /**
    * Get AI-powered personalized gift recommendations using NLP
    * Analyzes person description using Gemini API with semantic understanding

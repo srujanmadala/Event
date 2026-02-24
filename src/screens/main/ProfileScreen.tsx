@@ -8,6 +8,7 @@ import {
   Alert,
   Switch,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../../contexts/AuthContext';
@@ -61,7 +62,8 @@ const MenuItem: React.FC<MenuItemProps> = ({
 );
 
 const ProfileScreen: React.FC = () => {
-  const { user } = useAuth();
+  const navigation = useNavigation();
+  const { user, signOut } = useAuth();
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
 
@@ -75,7 +77,11 @@ const ProfileScreen: React.FC = () => {
           text: 'Sign Out',
           style: 'destructive',
           onPress: async () => {
-            await supabase.auth.signOut();
+            try {
+              await signOut();
+            } catch (error: any) {
+              Alert.alert('Error', error.message || 'Failed to sign out');
+            }
           },
         },
       ]
@@ -114,7 +120,10 @@ const ProfileScreen: React.FC = () => {
       <Header
         title="Profile"
         rightAction={
-          <TouchableOpacity style={styles.editButton}>
+          <TouchableOpacity 
+            style={styles.editButton}
+            onPress={() => Alert.alert('Edit Profile', 'Profile editing feature coming soon!')}
+          >
             <Ionicons name="create-outline" size={24} color={theme.colors.text.primary} />
           </TouchableOpacity>
         }
@@ -137,7 +146,7 @@ const ProfileScreen: React.FC = () => {
           </Text>
           <Text style={styles.userEmail}>{user?.email}</Text>
           
-          <View style={styles.profileStats}>
+          {/* <View style={styles.profileStats}>
             <View style={styles.statItem}>
               <Text style={styles.statNumber}>12</Text>
               <Text style={styles.statLabel}>Events</Text>
@@ -152,26 +161,38 @@ const ProfileScreen: React.FC = () => {
               <Text style={styles.statNumber}>4.9</Text>
               <Text style={styles.statLabel}>Rating</Text>
             </View>
-          </View>
+          </View> */}
         </LinearGradient>
 
         {/* Quick Actions */}
         <Card style={styles.quickActionsCard}>
           <Text style={styles.sectionTitle}>Quick Actions</Text>
           <View style={styles.quickActionsGrid}>
-            <TouchableOpacity style={styles.quickAction}>
+            <TouchableOpacity 
+              style={styles.quickAction}
+              onPress={() => (navigation as any).navigate('Events')}
+            >
               <Ionicons name="calendar-outline" size={24} color={theme.colors.primary[500]} />
               <Text style={styles.quickActionText}>My Events</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.quickAction}>
+            <TouchableOpacity 
+              style={styles.quickAction}
+              onPress={() => (navigation as any).navigate('Vendors')}
+            >
               <Ionicons name="heart-outline" size={24} color={theme.colors.error[500]} />
               <Text style={styles.quickActionText}>Favorites</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.quickAction}>
+            <TouchableOpacity 
+              style={styles.quickAction}
+              onPress={() => (navigation as any).navigate('Notifications')}
+            >
               <Ionicons name="time-outline" size={24} color={theme.colors.warning[500]} />
               <Text style={styles.quickActionText}>History</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.quickAction}>
+            <TouchableOpacity 
+              style={styles.quickAction}
+              onPress={() => Alert.alert('Share', 'Share feature coming soon!')}
+            >
               <Ionicons name="share-outline" size={24} color={theme.colors.success[500]} />
               <Text style={styles.quickActionText}>Share</Text>
             </TouchableOpacity>
@@ -185,7 +206,7 @@ const ProfileScreen: React.FC = () => {
             icon="person-outline"
             title="Edit Profile"
             subtitle="Update your personal information"
-            onPress={() => {}}
+            onPress={() => Alert.alert('Edit Profile', 'Profile editing feature coming soon!')}
           />
           <MenuItem
             icon="notifications-outline"

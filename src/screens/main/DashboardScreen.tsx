@@ -13,8 +13,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatContext } from '../../contexts/ChatContext';
 import { Card } from '../../components/ui';
+import { CalendarWidget } from '../../components/CalendarWidget';
+import { NotificationService, OccasionReminder } from '../../services/notificationService';
+import { HolidaysService } from '../../services/holidaysService';
 import { theme } from '../../theme';
 import { supabase } from '../../../lib/supabase';
+import { Alert } from 'react-native';
 
 interface Event {
   id: string;
@@ -30,12 +34,14 @@ const DashboardScreen: React.FC = () => {
   const { user } = useAuth();
   const { openChat } = useChatContext();
   const [upcomingEvents, setUpcomingEvents] = useState<Event[]>([]);
+  const [occasions, setOccasions] = useState<OccasionReminder[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     loadUpcomingEvents();
-  }, []);
+    loadOccasions();
+  }, [user]);
 
   const loadUpcomingEvents = async () => {
     if (!supabase || !user) return;
@@ -59,10 +65,43 @@ const DashboardScreen: React.FC = () => {
     }
   };
 
+  const loadOccasions = async () => {
+    if (!user) return;
+
+    try {
+      const allOccasions = await NotificationService.getUserOccasionReminders(user.id);
+      setOccasions(allOccasions);
+    } catch (error) {
+      console.error('Error loading occasions:', error);
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadUpcomingEvents();
+    await Promise.all([loadUpcomingEvents(), loadOccasions()]);
     setRefreshing(false);
+  };
+
+  const handleAddOccasionFromDate = (dateString: string) => {
+    const selectedDate = new Date(dateString);
+    const month = String(selectedDate.getMonth() + 1).padStart(2, '0');
+    const day = String(selectedDate.getDate()).padStart(2, '0');
+    
+    Alert.alert(
+      'Add Occasion',
+      `Add a special occasion for ${selectedDate.toLocaleDateString()}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Add Occasion',
+          onPress: () => {
+            (navigation as any).navigate('AddOccasion', {
+              suggestedDate: `${month}-${day}`,
+            });
+          },
+        },
+      ]
+    );
   };
 
   const getCountdown = (eventDate: string) => {
@@ -127,54 +166,51 @@ const DashboardScreen: React.FC = () => {
           </LinearGradient>
         </TouchableOpacity>
 
-        {/* Upcoming Events Section */}
+        {/* Calendar Widget */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Upcoming Events</Text>
+            <Text style={styles.sectionTitle}>Calendar</Text>
             <TouchableOpacity onPress={() => navigation.navigate('Events' as never)}>
-              <Text style={styles.seeAllText}>See All</Text>
+              <Text style={styles.seeAllText}>View All</Text>
             </TouchableOpacity>
           </View>
 
-          {upcomingEvents.length === 0 ? (
-            <Card style={styles.emptyCard}>
-              <Ionicons name="calendar-outline" size={48} color={theme.colors.gray[400]} />
-              <Text style={styles.emptyText}>No upcoming events</Text>
-              <Text style={styles.emptySubtext}>Create your first event to get started!</Text>
-            </Card>
-          ) : (
-            upcomingEvents.map((event) => (
-              <TouchableOpacity
-                key={event.id}
-                onPress={() => navigation.navigate('Events' as never)}
-              >
-                <Card style={styles.eventCard}>
-                  <View style={styles.eventHeader}>
-                    <View style={styles.eventIconContainer}>
-                      <Text style={styles.eventIcon}>{getEventIcon(event.occasion_type)}</Text>
-                    </View>
-                    <View style={styles.eventInfo}>
-                      <Text style={styles.eventTitle}>{event.title}</Text>
-                      <View style={styles.eventMeta}>
-                        <Ionicons name="location-outline" size={14} color={theme.colors.text.secondary} />
-                        <Text style={styles.eventLocation}>{event.location}</Text>
-                      </View>
-                    </View>
+          <CalendarWidget
+            events={upcomingEvents}
+            occasions={occasions}
+            onDateSelect={(dateString) => {
+              (navigation as any).navigate('CalendarDetail', {
+                selectedDate: dateString,
+              });
+            }}
+            onDateLongPress={handleAddOccasionFromDate}
+          />
+
+          {/* Upcoming Events Summary */}
+          {upcomingEvents.length > 0 && (
+            <View style={styles.upcomingSummary}>
+              <Text style={styles.upcomingSummaryTitle}>
+                {upcomingEvents.length} Upcoming Event{upcomingEvents.length !== 1 ? 's' : ''}
+              </Text>
+              {upcomingEvents.slice(0, 2).map((event) => (
+                <TouchableOpacity
+                  key={event.id}
+                  style={styles.miniEventCard}
+                  onPress={() => {
+                    (navigation as any).navigate('CalendarDetail', {
+                      selectedDate: event.event_date,
+                    });
+                  }}
+                >
+                  <Text style={styles.miniEventIcon}>{getEventIcon(event.occasion_type)}</Text>
+                  <View style={styles.miniEventInfo}>
+                    <Text style={styles.miniEventTitle}>{event.title}</Text>
+                    <Text style={styles.miniEventDate}>{getCountdown(event.event_date)}</Text>
                   </View>
-                  <View style={styles.eventFooter}>
-                    <View style={styles.countdownContainer}>
-                      <Ionicons name="time-outline" size={16} color={theme.colors.primary[500]} />
-                      <Text style={styles.countdownText}>{getCountdown(event.event_date)}</Text>
-                    </View>
-                    <View style={[styles.statusBadge, { backgroundColor: theme.colors.primary[100] }]}>
-                      <Text style={[styles.statusText, { color: theme.colors.primary[700] }]}>
-                        {event.status}
-                      </Text>
-                    </View>
-                  </View>
-                </Card>
-              </TouchableOpacity>
-            ))
+                  <Ionicons name="chevron-forward" size={20} color={theme.colors.gray[400]} />
+                </TouchableOpacity>
+              ))}
+            </View>
           )}
         </View>
 
@@ -468,6 +504,40 @@ const styles = StyleSheet.create({
     ...theme.typography.styles.body2,
     color: theme.colors.primary[500],
     fontWeight: theme.typography.fontWeight.medium,
+  },
+  upcomingSummary: {
+    marginTop: theme.spacing[4],
+  },
+  upcomingSummaryTitle: {
+    ...theme.typography.styles.body1,
+    color: theme.colors.text.primary,
+    fontWeight: theme.typography.fontWeight.semibold,
+    marginBottom: theme.spacing[3],
+  },
+  miniEventCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.background.secondary,
+    padding: theme.spacing[3],
+    borderRadius: theme.borderRadius.md,
+    marginBottom: theme.spacing[2],
+  },
+  miniEventIcon: {
+    fontSize: 24,
+    marginRight: theme.spacing[3],
+  },
+  miniEventInfo: {
+    flex: 1,
+  },
+  miniEventTitle: {
+    ...theme.typography.styles.body2,
+    color: theme.colors.text.primary,
+    fontWeight: theme.typography.fontWeight.medium,
+    marginBottom: theme.spacing[1],
+  },
+  miniEventDate: {
+    ...theme.typography.styles.caption,
+    color: theme.colors.primary[600],
   },
 });
 

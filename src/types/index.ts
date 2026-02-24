@@ -53,8 +53,9 @@ export type NavigationParamList = {
   Events: undefined;
   Vendors: undefined;
   Profile: undefined;
-  CreateEvent: { editEvent?: Event };
+  CreateEvent: { editEvent?: Event; suggestedDate?: string };
   EventDetail: { eventId: string };
+  CalendarDetail: { selectedDate: string };
   VendorDetail: { vendorId: string };
   BudgetPlanning: { 
     eventId: string; 
@@ -65,4 +66,9 @@ export type NavigationParamList = {
     sessionType?: string; 
     eventId?: string; 
   };
+  Notifications: undefined;
+  AddOccasion: { suggestedDate?: string };
+  EditOccasion: { occasion: any };
+  GiftRecommendations: undefined;
+  PersonalizedGift: undefined;
 };

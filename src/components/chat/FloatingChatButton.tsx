@@ -71,10 +71,10 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
       onPress();
     } else {
       // Navigate to chat screen
-      navigation.navigate('Chat' as never, {
+      (navigation as any).navigate('Chat', {
         eventId,
         sessionType,
-      } as never);
+      });
     }
   };
 
@@ -146,9 +146,10 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    bottom: theme.spacing[6],
+    top: theme.spacing[20],
     right: theme.spacing[4],
     alignItems: 'center',
+    zIndex: 1000,
   },
   
   pulseRing: {
@@ -208,7 +209,7 @@ const styles = StyleSheet.create({
   
   tooltip: {
     position: 'absolute',
-    bottom: 70,
+    top: 70,
     backgroundColor: theme.colors.gray[800],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],

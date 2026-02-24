@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured, mockUser } from '../../lib/supabase';
 import * as SupabaseAuth from '../../lib/supabase';
 
 interface User {
+  user_metadata: any;
   id: string;
   email: string;
   name?: string;
@@ -65,6 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               phone: profile?.phone || undefined,
               onboardingCompleted: profile?.onboarding_completed || false,
               preferences: profile?.profile_preferences || null,
+              user_metadata: session.user.user_metadata || {},
             });
           } else {
             setUser(null);
@@ -106,6 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             email: session.user.email || '',
             name: profile?.full_name || session.user.email || 'User',
             phone: profile?.phone || undefined,
+            user_metadata: session.user.user_metadata || {},
           });
         }
       }
@@ -132,6 +135,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: email,
           name: mockUser.full_name,
           phone: mockUser.phone,
+          user_metadata: {},
         });
         
         console.log('Mock user signed in');
@@ -154,6 +158,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: result.user.email || '',
           name: profile?.full_name || result.user.email || 'User',
           phone: profile?.phone || undefined,
+          user_metadata: result.user.user_metadata || {},
         });
       }
       
@@ -181,6 +186,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: email,
           name: name || mockUser.full_name,
           phone: mockUser.phone,
+          user_metadata: {},
         });
         
         console.log('Mock user signed up');
@@ -196,6 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           id: result.user.id,
           email: result.user.email || '',
           name: name || result.user.email,
+          user_metadata: result.user.user_metadata || {},
         });
       }
       
@@ -258,6 +265,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           id: mockUser.id,
           email: 'google.user@gmail.com',
           name: 'Google User',
+          user_metadata: {},
         });
         
         console.log('Mock Google user signed in');
@@ -288,6 +296,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           id: mockUser.id,
           email: 'apple.user@icloud.com',
           name: 'Apple User',
+          user_metadata: {},
         });
         
         console.log('Mock Apple user signed in');
@@ -342,6 +351,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: `${phone}@phone.user`,
           name: 'Phone User',
           phone: phone,
+          user_metadata: {},
         });
         
         console.log('Mock phone user signed in');
@@ -363,6 +373,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: result.user.email || `${phone}@phone.user`,
           name: profile?.full_name || 'User',
           phone: result.user.phone || phone,
+          user_metadata: result.user.user_metadata || {},
         });
       }
       

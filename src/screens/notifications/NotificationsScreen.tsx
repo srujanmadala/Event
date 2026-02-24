@@ -14,6 +14,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Header } from '../../components/navigation/Header';
 import { Card, Button, Badge, Avatar } from '../../components/ui';
 import { NotificationService, OccasionReminder } from '../../services/notificationService';
+import { NotificationInfoBanner } from '../../components/NotificationInfoBanner';
 import { theme } from '../../theme';
 
 export const NotificationsScreen: React.FC = () => {
@@ -71,7 +72,7 @@ export const NotificationsScreen: React.FC = () => {
   };
 
   const handleEditOccasion = (occasion: OccasionReminder) => {
-    navigation.navigate('EditOccasion' as never, { occasion } as never);
+    (navigation as any).navigate('EditOccasion', { occasion });
   };
 
   const handleDeleteOccasion = (occasion: OccasionReminder) => {
@@ -396,6 +397,9 @@ export const NotificationsScreen: React.FC = () => {
           </TouchableOpacity>
         }
       />
+
+      {/* Notification Info Banner */}
+      <NotificationInfoBanner />
 
       {/* Tabs */}
       <View style={styles.tabsContainer}>

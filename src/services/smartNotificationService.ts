@@ -1,4 +1,4 @@
-import * as Notifications from 'expo-notifications';
+import { NotificationsAPI as Notifications } from './notificationServiceWrapper';
 import { supabase } from '../../lib/supabase';
 import { AIService } from './aiService';
 

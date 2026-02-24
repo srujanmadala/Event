@@ -47,6 +47,8 @@ const CreateEventScreen: React.FC = () => {
   const [title, setTitle] = useState(editEvent?.title || (personName ? `${personName}'s ${occasionType}` : ''));
   const [description, setDescription] = useState(editEvent?.description || '');
   const [eventDate, setEventDate] = useState(new Date(editEvent?.event_date || suggestedDate || new Date()));
+  const [tempDate, setTempDate] = useState('');
+  const [tempTime, setTempTime] = useState('');
   const [location, setLocation] = useState(editEvent?.location || '');
   const [occasionTypeState, setOccasionTypeState] = useState(editEvent?.occasion_type || occasionType || 'birthday');
   const [budgetTotal, setBudgetTotal] = useState(editEvent?.budget_total?.toString() || '');
@@ -419,7 +421,7 @@ const CreateEventScreen: React.FC = () => {
         </View>
       </ScrollView>
 
-      {/* Simple Date Picker Modal */}
+      {/* Date Picker Modal */}
       <Modal
         visible={showDatePicker}
         transparent
@@ -436,39 +438,55 @@ const CreateEventScreen: React.FC = () => {
             </View>
             
             <View style={styles.dateInputs}>
-              <Input
-                label="Date (MM/DD/YYYY)"
-                value={eventDate.toLocaleDateString('en-US')}
-                onChangeText={(text) => {
-                  const date = new Date(text);
-                  if (!isNaN(date.getTime())) {
-                    setEventDate(date);
-                  }
-                }}
-                placeholder="MM/DD/YYYY"
-                leftIcon="calendar-outline"
-              />
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Date</Text>
+                <Input
+                  value={tempDate || eventDate.toISOString().split('T')[0]}
+                  onChangeText={(text) => {
+                    setTempDate(text);
+                    // Try to parse the date
+                    const parsedDate = new Date(text);
+                    if (!isNaN(parsedDate.getTime())) {
+                      const newDate = new Date(eventDate);
+                      newDate.setFullYear(parsedDate.getFullYear());
+                      newDate.setMonth(parsedDate.getMonth());
+                      newDate.setDate(parsedDate.getDate());
+                      setEventDate(newDate);
+                    }
+                  }}
+                  placeholder="YYYY-MM-DD"
+                  leftIcon="calendar-outline"
+                />
+              </View>
               
-              <Input
-                label="Time (HH:MM)"
-                value={eventDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
-                onChangeText={(text) => {
-                  const [hours, minutes] = text.split(':');
-                  if (hours && minutes) {
-                    const newDate = new Date(eventDate);
-                    newDate.setHours(parseInt(hours) || 0);
-                    newDate.setMinutes(parseInt(minutes) || 0);
-                    setEventDate(newDate);
-                  }
-                }}
-                placeholder="HH:MM"
-                leftIcon="time-outline"
-              />
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Time</Text>
+                <Input
+                  value={tempTime || eventDate.toTimeString().slice(0, 5)}
+                  onChangeText={(text) => {
+                    setTempTime(text);
+                    // Try to parse the time
+                    const [hours, minutes] = text.split(':').map(Number);
+                    if (!isNaN(hours) && !isNaN(minutes)) {
+                      const newDate = new Date(eventDate);
+                      newDate.setHours(hours);
+                      newDate.setMinutes(minutes);
+                      setEventDate(newDate);
+                    }
+                  }}
+                  placeholder="HH:MM"
+                  leftIcon="time-outline"
+                />
+              </View>
             </View>
             
             <Button
               title="Done"
-              onPress={() => setShowDatePicker(false)}
+              onPress={() => {
+                setTempDate('');
+                setTempTime('');
+                setShowDatePicker(false);
+              }}
               style={styles.modalButton}
             />
           </View>

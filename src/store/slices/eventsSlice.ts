@@ -1,4 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { supabase } from '../../../lib/supabase';
 
 export interface Event {
   id: string;
@@ -41,42 +42,113 @@ const initialState: EventsState = {
 export const fetchEvents = createAsyncThunk(
   'events/fetchEvents',
   async (userId: string) => {
-    // This would typically call your API
-    // For now, return empty array
-    return [];
+    if (!supabase) {
+      console.warn('Supabase not configured, returning empty events');
+      return [];
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('events')
+        .select('*')
+        .eq('user_id', userId)
+        .order('event_date', { ascending: true });
+
+      if (error) throw error;
+      return data || [];
+    } catch (error) {
+      console.error('Error fetching events:', error);
+      throw error;
+    }
   }
 );
 
 export const createEvent = createAsyncThunk(
   'events/createEvent',
   async (eventData: Omit<Event, 'id' | 'created_at' | 'updated_at'>) => {
-    // This would typically call your API
-    const newEvent: Event = {
-      ...eventData,
-      id: Date.now().toString(),
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    return newEvent;
+    if (!supabase) {
+      console.warn('Supabase not configured, creating mock event');
+      const newEvent: Event = {
+        ...eventData,
+        id: Date.now().toString(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      return newEvent;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('events')
+        .insert([{
+          ...eventData,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }])
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    } catch (error) {
+      console.error('Error creating event:', error);
+      throw error;
+    }
   }
 );
 
 export const updateEvent = createAsyncThunk(
   'events/updateEvent',
   async (eventData: Partial<Event> & { id: string }) => {
-    // This would typically call your API
-    return {
-      ...eventData,
-      updated_at: new Date().toISOString(),
-    };
+    if (!supabase) {
+      console.warn('Supabase not configured, updating mock event');
+      return {
+        ...eventData,
+        updated_at: new Date().toISOString(),
+      };
+    }
+
+    try {
+      const { id, ...updates } = eventData;
+      const { data, error } = await supabase
+        .from('events')
+        .update({
+          ...updates,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    } catch (error) {
+      console.error('Error updating event:', error);
+      throw error;
+    }
   }
 );
 
 export const deleteEvent = createAsyncThunk(
   'events/deleteEvent',
   async (eventId: string) => {
-    // This would typically call your API
-    return eventId;
+    if (!supabase) {
+      console.warn('Supabase not configured, deleting mock event');
+      return eventId;
+    }
+
+    try {
+      const { error } = await supabase
+        .from('events')
+        .delete()
+        .eq('id', eventId);
+
+      if (error) throw error;
+      return eventId;
+    } catch (error) {
+      console.error('Error deleting event:', error);
+      throw error;
+    }
   }
 );
 

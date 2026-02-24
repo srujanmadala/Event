@@ -8,22 +8,26 @@ import {
   Alert,
   Switch,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Header } from '../../components/navigation/Header';
 import { Card, Button, Input, Badge } from '../../components/ui';
 import { NotificationService } from '../../services/notificationService';
+import { NotificationInfoBanner } from '../../components/NotificationInfoBanner';
 import { theme } from '../../theme';
 
 export const AddOccasionScreen: React.FC = () => {
   const navigation = useNavigation();
+  const route = useRoute();
   const { user } = useAuth();
+  
+  const { suggestedDate } = (route.params as { suggestedDate?: string }) || {};
 
   const [personName, setPersonName] = useState('');
   const [relationship, setRelationship] = useState<'family' | 'friend' | 'colleague' | 'other'>('friend');
   const [occasionType, setOccasionType] = useState('birthday');
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(suggestedDate || '');
   const [isRecurring, setIsRecurring] = useState(true);
   const [notes, setNotes] = useState('');
   const [notificationDays, setNotificationDays] = useState([30, 7, 1]);
@@ -133,6 +137,9 @@ export const AddOccasionScreen: React.FC = () => {
       />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Notification Info Banner */}
+        <NotificationInfoBanner />
+
         {/* Person Information */}
         <Card style={styles.section}>
           <Text style={styles.sectionTitle}>👤 Person Information</Text>

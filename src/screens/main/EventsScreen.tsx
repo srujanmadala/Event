@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { RootState, AppDispatch } from '../../store';
@@ -20,6 +21,7 @@ import { theme } from '../../theme';
 type FilterType = 'all' | 'upcoming' | 'past' | 'planning' | 'confirmed';
 
 const EventsScreen: React.FC = () => {
+  const navigation = useNavigation();
   const dispatch = useDispatch<AppDispatch>();
   const { user } = useAuth();
   const { events, loading } = useSelector((state: RootState) => state.events);
@@ -125,7 +127,7 @@ const EventsScreen: React.FC = () => {
         {activeFilter === 'all' && (
           <Button
             title="Create Your First Event"
-            onPress={() => {}}
+            onPress={() => (navigation as any).navigate('CreateEvent')}
             style={styles.createButton}
           />
         )}
@@ -169,7 +171,10 @@ const EventsScreen: React.FC = () => {
         title="My Events"
         subtitle={`${filteredEvents.length} ${activeFilter === 'all' ? 'total' : activeFilter} events`}
         rightAction={
-          <TouchableOpacity style={styles.addButton}>
+          <TouchableOpacity 
+            style={styles.addButton}
+            onPress={() => (navigation as any).navigate('CreateEvent')}
+          >
             <Ionicons name="add" size={24} color={theme.colors.primary[500]} />
           </TouchableOpacity>
         }
@@ -189,7 +194,11 @@ const EventsScreen: React.FC = () => {
       />
 
       {/* Floating Action Button */}
-      <TouchableOpacity style={styles.fab} activeOpacity={0.8}>
+      <TouchableOpacity 
+        style={styles.fab} 
+        activeOpacity={0.8}
+        onPress={() => (navigation as any).navigate('CreateEvent')}
+      >
         <Ionicons name="add" size={24} color={theme.colors.white} />
       </TouchableOpacity>
     </View>
