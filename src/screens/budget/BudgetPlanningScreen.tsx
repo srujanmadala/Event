@@ -69,16 +69,16 @@ const BudgetPlanningScreen: React.FC = () => {
 
   const handleAddExpense = () => {
     // Navigate to add expense screen
-    navigation.navigate('AddExpense' as never, { eventId, categories } as never);
+    (navigation as any).navigate('AddExpense', { eventId, categories });
   };
 
   const handleCategoryPress = (category: BudgetCategory) => {
     // Navigate to category detail screen
-    navigation.navigate('CategoryDetail' as never, { 
+    (navigation as any).navigate('CategoryDetail', { 
       eventId, 
       category,
       expenses: expenses.filter(e => e.category === category.id)
-    } as never);
+    });
   };
 
   const getBudgetSummary = () => {

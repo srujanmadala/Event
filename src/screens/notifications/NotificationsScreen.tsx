@@ -199,11 +199,11 @@ export const NotificationsScreen: React.FC = () => {
                 style={styles.actionButton}
                 onPress={() => {
                   // Quick action to create event
-                  navigation.navigate('CreateEvent' as never, {
+                  (navigation as any).navigate('CreateEvent', {
                     occasionType: occasion.occasion_type,
                     personName: occasion.person_name,
                     suggestedDate: occasion.date,
-                  } as never);
+                  });
                 }}
               >
                 <Ionicons name="add-circle-outline" size={16} color={theme.colors.primary[500]} />
