@@ -197,7 +197,7 @@ const PersonalizedGiftScreen: React.FC = () => {
             <View style={styles.rankBadge}>
               <Text style={styles.rankNumber}>#{index + 1}</Text>
             </View>
-            {item.matchScore && (
+            {!!item.matchScore && (
               <View style={styles.matchScoreBadge}>
                 <Ionicons name="star" size={12} color={theme.colors.warning[500]} />
                 <Text style={styles.matchScoreText}>{matchPercentage}% Match</Text>

@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   RefreshControl,
   TextInput,
+  ActivityIndicator,
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,9 +16,15 @@ import { fetchTopRatedVendors, searchVendors, clearSearchResults } from '../../s
 import { Header } from '../../components/navigation/Header';
 import { Card, Button, Badge, Input } from '../../components/ui';
 import { VendorCard } from '../../components/VendorCard';
+import { VendorMLService } from '../../services/ml';
 import { theme } from '../../theme';
 
 type CategoryFilter = 'all' | 'catering' | 'photography' | 'florist' | 'entertainment' | 'venue';
+
+interface MLRankedVendor {
+  vendor: any;
+  mlScore: any; // VendorMLScore object
+}
 
 const VendorsScreen: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -27,14 +34,52 @@ const VendorsScreen: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
   const [showSearch, setShowSearch] = useState(false);
+  const [useMLRanking, setUseMLRanking] = useState(false);
+  const [mlRanked, setMlRanked] = useState<MLRankedVendor[]>([]);
+  const [mlLoading, setMlLoading] = useState(false);
 
   useEffect(() => {
     dispatch(fetchTopRatedVendors());
   }, []);
 
+  useEffect(() => {
+    if (useMLRanking) {
+      loadMLRankedVendors();
+    }
+  }, [useMLRanking, activeCategory]);
+
+  const loadMLRankedVendors = async () => {
+    try {
+      setMlLoading(true);
+      const ranked = await VendorMLService.getMLRankedVendors(
+        activeCategory === 'all' ? undefined : activeCategory,
+        {},
+        { limit: 30 }
+      );
+      setMlRanked(ranked);
+    } catch (error) {
+      console.error('Error loading ML ranked vendors:', error);
+      setMlRanked([]);
+    } finally {
+      setMlLoading(false);
+    }
+  };
+
+  const toggleMLRanking = async () => {
+    if (!useMLRanking) {
+      setUseMLRanking(true);
+    } else {
+      setUseMLRanking(false);
+      setMlRanked([]);
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
     await dispatch(fetchTopRatedVendors());
+    if (useMLRanking) {
+      await loadMLRankedVendors();
+    }
     setRefreshing(false);
   };
 
@@ -48,6 +93,10 @@ const VendorsScreen: React.FC = () => {
   };
 
   const getDisplayVendors = () => {
+    if (useMLRanking && mlRanked.length > 0) {
+      return mlRanked.map(item => item.vendor);
+    }
+
     if (searchQuery.trim() && searchResults.length > 0) {
       return searchResults;
     }
@@ -97,16 +146,30 @@ const VendorsScreen: React.FC = () => {
     </TouchableOpacity>
   );
 
-  const renderVendorItem = ({ item }: { item: any }) => (
-    <VendorCard
-      vendor={item}
-      onPress={() => {}}
-      onFavorite={() => {}}
-      isFavorite={false}
-      showDistance={true}
-      distance="2.3 km"
-    />
-  );
+  const renderVendorItem = ({ item, index }: { item: any; index: number }) => {
+    const mlScoreObj = useMLRanking && mlRanked[index]?.mlScore;
+    const mlScore = mlScoreObj?.finalScore || mlScoreObj;
+    return (
+      <View>
+        {useMLRanking && mlScore && (
+          <View style={styles.mlBadgeRow}>
+            <View style={styles.mlBadge}>
+              <Ionicons name="sparkles" size={12} color={theme.colors.primary[500]} />
+              <Text style={styles.mlBadgeText}>🤖 ML Score: {typeof mlScore === 'number' ? mlScore.toFixed(1) : '?'}/10</Text>
+            </View>
+          </View>
+        )}
+        <VendorCard
+          vendor={item}
+          onPress={() => {}}
+          onFavorite={() => {}}
+          isFavorite={false}
+          showDistance={true}
+          distance="2.3 km"
+        />
+      </View>
+    );
+  };
 
   const renderEmptyState = () => (
     <Card style={styles.emptyStateCard}>
@@ -159,6 +222,23 @@ const VendorsScreen: React.FC = () => {
           />
         </View>
       )}
+
+      {/* ML Ranking Toggle */}
+      <View style={styles.mlToggleContainer}>
+        <View style={styles.mlToggleLeft}>
+          <Text style={styles.mlToggleTitle}>🤖 ML Ranking</Text>
+          <Text style={styles.mlToggleSub}>AI-powered vendor scoring</Text>
+        </View>
+        <TouchableOpacity
+          style={[styles.mlToggleBtn, useMLRanking && styles.mlToggleBtnActive]}
+          onPress={toggleMLRanking}
+          disabled={mlLoading}
+        >
+          <Text style={[styles.mlToggleBtnText, useMLRanking && styles.mlToggleBtnTextActive]}>
+            {mlLoading ? 'Loading…' : useMLRanking ? '✅ ML On' : 'Enable'}
+          </Text>
+        </TouchableOpacity>
+      </View>
 
       {/* Categories */}
       <View style={styles.categoriesContainer}>
@@ -381,6 +461,67 @@ const styles = StyleSheet.create({
     padding: theme.spacing[2],
     borderRadius: theme.borderRadius.md,
     backgroundColor: theme.colors.gray[50],
+  },
+  mlToggleContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[3],
+    backgroundColor: theme.colors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border.light,
+  },
+  mlToggleLeft: {
+    flex: 1,
+  },
+  mlToggleTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+    marginBottom: theme.spacing[1],
+  },
+  mlToggleSub: {
+    fontSize: 12,
+    color: theme.colors.text.secondary,
+  },
+  mlToggleBtn: {
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[2],
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.gray[100],
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+  },
+  mlToggleBtnActive: {
+    backgroundColor: theme.colors.success[50],
+    borderColor: theme.colors.success[500],
+  },
+  mlToggleBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.text.secondary,
+  },
+  mlToggleBtnTextActive: {
+    color: theme.colors.success[500],
+  },
+  mlBadgeRow: {
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+  },
+  mlBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[1],
+    backgroundColor: theme.colors.primary[50],
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
+    borderRadius: theme.borderRadius.sm,
+  },
+  mlBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: theme.colors.primary[500],
   },
   
   filterFab: {

@@ -15,7 +15,8 @@ import { useChatContext } from '../../contexts/ChatContext';
 import { Header } from '../../components/navigation/Header';
 import { ChatBubble } from '../../components/chat/ChatBubble';
 import { ChatInput } from '../../components/chat/ChatInput';
-import { generateResponse, ChatMessage, ChatAction, ChatSession } from '../../services/aiService';
+import { ChatMessage, ChatAction, ChatSession } from '../../services/aiService';
+import { IntegratedMLAssistant } from '../../services/ml/integratedMLAssistant';
 import { theme } from '../../theme';
 
 interface ChatScreenProps {
@@ -113,19 +114,11 @@ const ChatScreen: React.FC<ChatScreenProps> = () => {
       // Get current event context if available
       const currentEvent = eventId ? events.find(e => e.id === eventId) : null;
 
-      // Generate AI response using Gemini API
-      const aiResponse = await generateResponse(
-        updatedMessages,
-        {
-          sessionType,
-          eventId,
-          conversationHistory: updatedMessages,
-          userContext: {
-            currentEvent,
-            recentEvents: events.slice(0, 3),
-          }
-        },
-        'chat'
+      // Process message through full ML pipeline
+      const mlResponse = await IntegratedMLAssistant.processMessage(
+        user.id,
+        content,
+        updatedMessages
       );
 
       setIsTyping(false);
@@ -133,17 +126,40 @@ const ChatScreen: React.FC<ChatScreenProps> = () => {
       const aiMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: aiResponse.message,
+        content: mlResponse.message,
         timestamp: new Date().toISOString(),
         metadata: {
-          actions: aiResponse.actions,
-          suggestions: aiResponse.suggestions,
-          confidence: aiResponse.confidence,
+          actions: mlResponse.actions,
+          suggestions: mlResponse.suggestions,
+          mlInsights: mlResponse.mlInsights,
         }
       };
 
       const finalMessages = [...updatedMessages, aiMessage];
       setMessages(finalMessages);
+
+      // Handle ML actions (navigation, etc.)
+      if (mlResponse.actions && mlResponse.actions.length > 0) {
+        mlResponse.actions.forEach((action: any) => {
+          switch (action.type) {
+            case 'show_gifts':
+              (navigation as any).navigate('PersonalizedGift');
+              break;
+            case 'add_reminder':
+              (navigation as any).navigate('AddOccasion');
+              break;
+            case 'set_budget':
+              (navigation as any).navigate('BudgetPlanning', { eventId });
+              break;
+            case 'search_vendor':
+              (navigation as any).navigate('Vendors', { category: action.params?.category });
+              break;
+            case 'create_event':
+              (navigation as any).navigate('CreateEvent', { from: 'chat' });
+              break;
+          }
+        });
+      }
 
       // Auto-scroll to bottom
       setTimeout(() => {

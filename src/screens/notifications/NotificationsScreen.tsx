@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Alert,
   RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +15,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Header } from '../../components/navigation/Header';
 import { Card, Button, Badge, Avatar } from '../../components/ui';
 import { NotificationService, OccasionReminder } from '../../services/notificationService';
+import { SmartReminderOptimizer } from '../../services/ml/smartReminderOptimization';
 import { NotificationInfoBanner } from '../../components/NotificationInfoBanner';
 import { theme } from '../../theme';
 
@@ -31,13 +33,42 @@ export const NotificationsScreen: React.FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'upcoming' | 'all' | 'settings'>('upcoming');
+  const [activeTab, setActiveTab] = useState<'upcoming' | 'all' | 'smart' | 'settings'>('upcoming');
+  const [behaviorPattern, setBehaviorPattern] = useState<any>(null);
+  const [lastMinuteTips, setLastMinuteTips] = useState<string[]>([]);
+  const [mlLoading, setMlLoading] = useState(false);
 
   useEffect(() => {
     if (user) {
       loadData();
     }
   }, [user]);
+
+  useEffect(() => {
+    if (activeTab === 'smart') {
+      loadMLSmartData();
+    }
+  }, [activeTab]);
+
+  const loadMLSmartData = async () => {
+    if (!user) return;
+    try {
+      setMlLoading(true);
+      const pattern = await SmartReminderOptimizer.analyzeUserBehavior(user.id);
+      setBehaviorPattern(pattern);
+      
+      const tips = await SmartReminderOptimizer.getLastMinuteSolutions(
+        'task',
+        stats.most_common_occasion,
+        1000
+      );
+      setLastMinuteTips(tips);
+    } catch (error) {
+      console.error('Error loading ML smart data:', error);
+    } finally {
+      setMlLoading(false);
+    }
+  };
 
   const loadData = async () => {
     if (!user) return;
@@ -64,6 +95,9 @@ export const NotificationsScreen: React.FC = () => {
   const onRefresh = async () => {
     setRefreshing(true);
     await loadData();
+    if (activeTab === 'smart') {
+      await loadMLSmartData();
+    }
     setRefreshing(false);
   };
 
@@ -379,11 +413,112 @@ export const NotificationsScreen: React.FC = () => {
         return renderUpcomingOccasions();
       case 'all':
         return renderAllOccasions();
+      case 'smart':
+        return renderSmart();
       case 'settings':
         return renderSettings();
       default:
         return renderUpcomingOccasions();
     }
+  };
+
+  const renderSmart = () => {
+    if (mlLoading) {
+      return (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={theme.colors.primary[500]} />
+        </View>
+      );
+    }
+
+    return (
+      <ScrollView
+        style={styles.content}
+        refreshControl={<RefreshControl refreshing={mlLoading} onRefresh={loadMLSmartData} />}
+      >
+        {behaviorPattern && (
+          <Card style={styles.statsCard}>
+            <Text style={styles.cardTitle}>Behavior Pattern</Text>
+            
+            <View style={styles.patternRow}>
+              <Ionicons name="time-outline" size={18} color={theme.colors.primary[500]} />
+              <View style={styles.patternInfo}>
+                <Text style={styles.patternLabel}>Avg Response Time</Text>
+                <Text style={styles.patternValue}>{behaviorPattern.avgResponseTime}h</Text>
+              </View>
+            </View>
+
+            <View style={styles.patternRow}>
+              <Ionicons name="checkmark-circle-outline" size={18} color={theme.colors.success[500]} />
+              <View style={styles.patternInfo}>
+                <Text style={styles.patternLabel}>Task Completion Rate</Text>
+                <Text style={styles.patternValue}>{behaviorPattern.taskCompletionRate}%</Text>
+              </View>
+            </View>
+
+            <View style={styles.patternRow}>
+              <Ionicons name="calendar-outline" size={18} color={theme.colors.primary[500]} />
+              <View style={styles.patternInfo}>
+                <Text style={styles.patternLabel}>Best Day of Week</Text>
+                <Text style={styles.patternValue}>{behaviorPattern.preferredDayOfWeek}</Text>
+              </View>
+            </View>
+
+            <View style={styles.patternRow}>
+              <Ionicons name="alarm-outline" size={18} color={theme.colors.primary[500]} />
+              <View style={styles.patternInfo}>
+                <Text style={styles.patternLabel}>Best Time to Remind</Text>
+                <Text style={styles.patternValue}>{behaviorPattern.preferredTimeOfDay}</Text>
+              </View>
+            </View>
+
+            <View style={[styles.patternRow, { marginTop: theme.spacing[3] }]}>
+              <Ionicons name="flash-outline" size={18} color={theme.colors.warning[500]} />
+              <View style={styles.patternInfo}>
+                <Text style={styles.patternLabel}>Procrastination Index</Text>
+                <View style={styles.mlProgressTrack}>
+                  <View
+                    style={[
+                      styles.mlProgressFill,
+                      {
+                        width: `${behaviorPattern.procrastinationTendency}%`,
+                        backgroundColor: behaviorPattern.procrastinationTendency > 70 ? theme.colors.error[500] : theme.colors.warning[500],
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.patternValue}>{behaviorPattern.procrastinationTendency}%</Text>
+              </View>
+            </View>
+          </Card>
+        )}
+
+        {lastMinuteTips.length > 0 && (
+          <Card style={styles.statsCard}>
+            <Text style={styles.cardTitle}>Last-Minute Solutions</Text>
+            {lastMinuteTips.map((tip, idx) => (
+              <View key={idx} style={styles.tipRow}>
+                <Text style={styles.tipIcon}>⚡</Text>
+                <Text style={styles.tipText}>{tip}</Text>
+              </View>
+            ))}
+          </Card>
+        )}
+
+        <Card style={styles.statsCard}>
+          <Text style={styles.cardTitle}>Smart Timing Guide</Text>
+          <Text style={styles.smartTipText}>
+            Based on your behavior patterns, we recommend sending reminders {behaviorPattern?.preferredTimeOfDay || 'in the morning'} on {behaviorPattern?.preferredDayOfWeek || 'Monday'}s for best results.
+          </Text>
+          <Text style={styles.smartTipText}>
+            Your average response time is {behaviorPattern?.avgResponseTime || '2'} hours, so set reminders accordingly.
+          </Text>
+          <Text style={styles.smartTipText}>
+            You have a {behaviorPattern?.procrastinationTendency || '50'}% procrastination index - consider more frequent reminders.
+          </Text>
+        </Card>
+      </ScrollView>
+    );
   };
 
   return (
@@ -406,6 +541,7 @@ export const NotificationsScreen: React.FC = () => {
         {[
           { key: 'upcoming', label: 'Upcoming', icon: 'time-outline', count: upcomingOccasions.length },
           { key: 'all', label: 'All Occasions', icon: 'list-outline', count: allOccasions.length },
+          { key: 'smart', label: 'Smart', icon: 'sparkles-outline' },
           { key: 'settings', label: 'Settings', icon: 'settings-outline' },
         ].map((tab) => (
           <TouchableOpacity
@@ -792,5 +928,87 @@ const styles = StyleSheet.create({
   
   bottomSpacing: {
     height: theme.spacing[20],
+  },
+
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  patternRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: theme.spacing[2],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border.light,
+    gap: theme.spacing[3],
+  },
+
+  patternInfo: {
+    flex: 1,
+  },
+
+  patternLabel: {
+    fontSize: 12,
+    color: theme.colors.text.secondary,
+    marginBottom: theme.spacing[1],
+  },
+
+  patternValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+
+  mlProgressTrack: {
+    height: 8,
+    backgroundColor: theme.colors.border.light,
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginVertical: theme.spacing[2],
+  },
+
+  mlProgressFill: {
+    height: '100%',
+  },
+
+  tipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: theme.spacing[2],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border.light,
+    gap: theme.spacing[2],
+  },
+
+  tipIcon: {
+    fontSize: 18,
+  },
+
+  tipText: {
+    flex: 1,
+    fontSize: 13,
+    color: theme.colors.text.secondary,
+    lineHeight: 18,
+  },
+
+  smartTipText: {
+    fontSize: 13,
+    color: theme.colors.text.secondary,
+    lineHeight: 18,
+    marginBottom: theme.spacing[2],
+  },
+
+  mlRefreshRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: theme.spacing[3],
+  },
+
+  mlRefreshLabel: {
+    fontSize: 12,
+    color: theme.colors.text.secondary,
   },
 });
