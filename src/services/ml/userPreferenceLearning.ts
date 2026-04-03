@@ -181,29 +181,274 @@ export class UserPreferenceLearningEngine {
   }
 
   /**
-   * Assign user to appropriate cluster
+   * Assign user to appropriate cluster using actual K-means distance calculation
+   * Compares user's feature vector against cluster centroids
    */
   private static async assignToCluster(
     userId: string,
     userData: any
   ): Promise<{ clusterId: number; clusterName: string }> {
-    // Simplified cluster assignment based on budget and behavior
-    const avgBudget = userData.budgetData.average;
+    const avgBudget = userData.budgetData.average || 5000;
     const decisionSpeed = userData.behaviorData.decisionSpeed;
+    const researchDepth = userData.behaviorData.researchDepth;
     
-    if (avgBudget > 10000 && decisionSpeed === 'fast') {
-      return { clusterId: 1, clusterName: 'Premium Quick Planners' };
-    } else if (avgBudget > 10000) {
-      return { clusterId: 2, clusterName: 'Premium Careful Planners' };
-    } else if (avgBudget > 5000 && decisionSpeed === 'fast') {
-      return { clusterId: 3, clusterName: 'Mid-Range Quick Planners' };
-    } else if (avgBudget > 5000) {
-      return { clusterId: 4, clusterName: 'Mid-Range Careful Planners' };
-    } else if (decisionSpeed === 'fast') {
-      return { clusterId: 5, clusterName: 'Budget Quick Planners' };
-    } else {
-      return { clusterId: 6, clusterName: 'Budget Careful Planners' };
+    // Convert user data to feature vector
+    // Features: [normalized_budget, decision_speed_score, research_depth_score]
+    const decisionSpeedScore = decisionSpeed === 'fast' ? 1 : decisionSpeed === 'moderate' ? 0.5 : 0;
+    const researchDepthScore = researchDepth === 'thorough' ? 1 : researchDepth === 'moderate' ? 0.5 : 0;
+    
+    const userVector = [
+      avgBudget / 15000, // Normalize to 0-1 range (assuming max ~15k)
+      decisionSpeedScore,
+      researchDepthScore,
+    ];
+    
+    // Define cluster centroids (pre-computed from historical data patterns)
+    // Each centroid: [normalized_budget, decision_speed, research_depth]
+    const clusterCentroids = [
+      { id: 1, name: 'Premium Quick Planners', centroid: [0.8, 0.9, 0.3] },
+      { id: 2, name: 'Premium Careful Planners', centroid: [0.8, 0.2, 0.9] },
+      { id: 3, name: 'Mid-Range Quick Planners', centroid: [0.5, 0.85, 0.4] },
+      { id: 4, name: 'Mid-Range Careful Planners', centroid: [0.5, 0.25, 0.85] },
+      { id: 5, name: 'Budget Quick Planners', centroid: [0.2, 0.9, 0.35] },
+      { id: 6, name: 'Budget Careful Planners', centroid: [0.2, 0.15, 0.8] },
+    ];
+    
+    // Try to load updated centroids from database
+    try {
+      if (supabase) {
+        const { data: storedCentroids } = await supabase
+          .from('user_preference_clusters')
+          .select('*')
+          .order('id');
+        
+        if (storedCentroids && storedCentroids.length > 0) {
+          // Use stored centroids if available
+          storedCentroids.forEach((stored: any, idx: number) => {
+            if (idx < clusterCentroids.length && stored.centroid) {
+              clusterCentroids[idx].centroid = stored.centroid;
+            }
+          });
+        }
+      }
+    } catch (error) {
+      // Use default centroids if database fetch fails
+      console.log('Using default cluster centroids');
     }
+    
+    // Find nearest cluster using Euclidean distance
+    let minDistance = Infinity;
+    let nearestCluster = clusterCentroids[0];
+    
+    for (const cluster of clusterCentroids) {
+      const distance = this.euclideanDistance(userVector, cluster.centroid);
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearestCluster = cluster;
+      }
+    }
+    
+    // Store user's cluster assignment for future re-clustering
+    try {
+      if (supabase) {
+        await supabase.from('user_cluster_assignments').upsert({
+          user_id: userId,
+          cluster_id: nearestCluster.id,
+          feature_vector: userVector,
+          distance: minDistance,
+          assigned_at: new Date().toISOString(),
+        }, {
+          onConflict: 'user_id',
+        });
+      }
+    } catch (error) {
+      // Non-critical, continue without storing
+    }
+    
+    return {
+      clusterId: nearestCluster.id,
+      clusterName: nearestCluster.name,
+    };
+  }
+  
+  /**
+   * Batch re-cluster all users using K-means algorithm
+   * Should be run periodically (e.g., weekly) to update cluster centroids
+   */
+  static async reClusterAllUsers(): Promise<{ success: boolean; clustersUpdated: number }> {
+    try {
+      if (!supabase) {
+        return { success: false, clustersUpdated: 0 };
+      }
+      
+      // Fetch all users with sufficient activity
+      const { data: allActivities } = await supabase
+        .from('user_activity')
+        .select('user_id, activity_type, activity_data, created_at')
+        .order('created_at', { ascending: false });
+      
+      if (!allActivities || allActivities.length === 0) {
+        return { success: false, clustersUpdated: 0 };
+      }
+      
+      // Group activities by user
+      const userActivities = new Map<string, any[]>();
+      allActivities.forEach((activity: any) => {
+        if (!userActivities.has(activity.user_id)) {
+          userActivities.set(activity.user_id, []);
+        }
+        userActivities.get(activity.user_id)!.push(activity);
+      });
+      
+      // Build feature vectors for users with enough data
+      const userData: Array<{ userId: string; vector: number[] }> = [];
+      
+      for (const [userId, activities] of userActivities) {
+        if (activities.length >= 5) { // Minimum activities threshold
+          const behaviorData = this.analyzeBehaviorPatterns(activities);
+          const eventData = await this.analyzeUserEvents(userId);
+          const budgetData = await this.analyzeBudgetPatterns(userId, eventData);
+          
+          const decisionSpeedScore = behaviorData.decisionSpeed === 'fast' ? 1 : 
+            behaviorData.decisionSpeed === 'moderate' ? 0.5 : 0;
+          const researchDepthScore = behaviorData.researchDepth === 'thorough' ? 1 :
+            behaviorData.researchDepth === 'moderate' ? 0.5 : 0;
+          
+          userData.push({
+            userId,
+            vector: [
+              (budgetData.average || 5000) / 15000,
+              decisionSpeedScore,
+              researchDepthScore,
+            ],
+          });
+        }
+      }
+      
+      if (userData.length < 6) {
+        // Not enough users to cluster meaningfully
+        return { success: true, clustersUpdated: 0 };
+      }
+      
+      // Run K-means clustering
+      const k = 6;
+      const maxIterations = 50;
+      
+      // Initialize centroids using K-means++ for better starting positions
+      let centroids = this.initializeCentroidsKMeansPP(userData.map(u => u.vector), k);
+      
+      for (let iter = 0; iter < maxIterations; iter++) {
+        // Assign users to clusters
+        const assignments = userData.map(user => {
+          let minDist = Infinity;
+          let cluster = 0;
+          centroids.forEach((centroid, idx) => {
+            const dist = this.euclideanDistance(user.vector, centroid);
+            if (dist < minDist) {
+              minDist = dist;
+              cluster = idx;
+            }
+          });
+          return cluster;
+        });
+        
+        // Calculate new centroids
+        const newCentroids = centroids.map((_, clusterIdx) => {
+          const clusterVectors = userData
+            .filter((_, i) => assignments[i] === clusterIdx)
+            .map(u => u.vector);
+          
+          if (clusterVectors.length === 0) return centroids[clusterIdx];
+          
+          const dims = clusterVectors[0].length;
+          const newCentroid = new Array(dims).fill(0);
+          clusterVectors.forEach(v => {
+            v.forEach((val, d) => {
+              newCentroid[d] += val / clusterVectors.length;
+            });
+          });
+          return newCentroid;
+        });
+        
+        // Check for convergence
+        const hasConverged = centroids.every((c, i) => 
+          this.vectorsEqual(c, newCentroids[i])
+        );
+        
+        centroids = newCentroids;
+        
+        if (hasConverged) break;
+      }
+      
+      // Store updated centroids
+      const clusterNames = [
+        'Premium Quick Planners',
+        'Premium Careful Planners',
+        'Mid-Range Quick Planners',
+        'Mid-Range Careful Planners',
+        'Budget Quick Planners',
+        'Budget Careful Planners',
+      ];
+      
+      for (let i = 0; i < centroids.length; i++) {
+        await supabase.from('user_preference_clusters').upsert({
+          id: i + 1,
+          name: clusterNames[i],
+          centroid: centroids[i],
+          user_count: userData.filter((_, idx) => {
+            let minDist = Infinity;
+            let cluster = 0;
+            centroids.forEach((c, ci) => {
+              const dist = this.euclideanDistance(userData[idx].vector, c);
+              if (dist < minDist) { minDist = dist; cluster = ci; }
+            });
+            return cluster === i;
+          }).length,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'id' });
+      }
+      
+      return { success: true, clustersUpdated: centroids.length };
+    } catch (error) {
+      console.error('Error re-clustering users:', error);
+      return { success: false, clustersUpdated: 0 };
+    }
+  }
+  
+  /**
+   * K-means++ initialization for better initial centroids
+   */
+  private static initializeCentroidsKMeansPP(vectors: number[][], k: number): number[][] {
+    const centroids: number[][] = [];
+    
+    // First centroid is random
+    centroids.push([...vectors[Math.floor(Math.random() * vectors.length)]]);
+    
+    // Subsequent centroids chosen with probability proportional to distance squared
+    for (let i = 1; i < k; i++) {
+      const distances = vectors.map(v => {
+        const minDist = Math.min(...centroids.map(c => this.euclideanDistance(v, c)));
+        return minDist * minDist;
+      });
+      
+      const totalDist = distances.reduce((a, b) => a + b, 0);
+      let random = Math.random() * totalDist;
+      
+      for (let j = 0; j < vectors.length; j++) {
+        random -= distances[j];
+        if (random <= 0) {
+          centroids.push([...vectors[j]]);
+          break;
+        }
+      }
+      
+      // Fallback if we didn't select one
+      if (centroids.length === i) {
+        centroids.push([...vectors[Math.floor(Math.random() * vectors.length)]]);
+      }
+    }
+    
+    return centroids;
   }
 
   /**

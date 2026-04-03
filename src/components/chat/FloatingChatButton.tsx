@@ -1,15 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   TouchableOpacity,
   StyleSheet,
   Animated,
   Text,
+  Dimensions,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../../theme';
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const TAB_BAR_HEIGHT = 60;
+const BUTTON_SIZE = 56;
+const BUTTON_MARGIN = 16;
 
 interface FloatingChatButtonProps {
   onPress?: () => void;
@@ -27,8 +34,14 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
   badgeCount = 0,
 }) => {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const [scaleAnim] = useState(new Animated.Value(1));
   const [pulseAnim] = useState(new Animated.Value(1));
+  const [showTooltip, setShowTooltip] = useState(false);
+  const tooltipOpacity = useRef(new Animated.Value(0)).current;
+
+  // Calculate safe bottom position (above tab bar + safe area)
+  const bottomPosition = TAB_BAR_HEIGHT + Math.max(insets.bottom, 10) + BUTTON_MARGIN;
 
   useEffect(() => {
     // Subtle pulse animation
@@ -51,6 +64,46 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
 
     return () => pulseAnimation.stop();
   }, []);
+
+  // Show tooltip on first render for 3 seconds
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      Animated.timing(tooltipOpacity, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+      
+      setTimeout(() => {
+        Animated.timing(tooltipOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }).start();
+      }, 3000);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleLongPress = () => {
+    setShowTooltip(true);
+    Animated.timing(tooltipOpacity, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    if (showTooltip) {
+      Animated.timing(tooltipOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start(() => setShowTooltip(false));
+    }
+  };
 
   const handlePress = () => {
     // Scale animation on press
@@ -79,7 +132,7 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { bottom: bottomPosition }]}>
       {/* Pulse ring */}
       <Animated.View
         style={[
@@ -102,12 +155,12 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
         <TouchableOpacity
           style={styles.button}
           onPress={handlePress}
+          onLongPress={handleLongPress}
+          onPressOut={handlePressOut}
           activeOpacity={0.8}
+          delayLongPress={300}
         >
-          <LinearGradient
-            colors={[theme.colors.primary[400], theme.colors.primary[600]]}
-            style={styles.gradient}
-          >
+          <View style={styles.buttonInner}>
             <Ionicons
               name="chatbubble"
               size={24}
@@ -122,7 +175,7 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
                 color={theme.colors.secondary[300]}
               />
             </View>
-          </LinearGradient>
+          </View>
         </TouchableOpacity>
       </Animated.View>
 
@@ -135,10 +188,11 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
         </View>
       )}
 
-      {/* Tooltip */}
-      <View style={styles.tooltip}>
+      {/* Tooltip - now positioned above the button */}
+      <Animated.View style={[styles.tooltip, { opacity: tooltipOpacity }]}>
+        <View style={styles.tooltipArrow} />
         <Text style={styles.tooltipText}>AI Assistant</Text>
-      </View>
+      </Animated.View>
     </View>
   );
 };
@@ -146,17 +200,17 @@ export const FloatingChatButton: React.FC<FloatingChatButtonProps> = ({
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    top: theme.spacing[20],
-    right: theme.spacing[4],
+    right: BUTTON_MARGIN,
     alignItems: 'center',
     zIndex: 1000,
+    elevation: Platform.OS === 'android' ? 10 : 0,
   },
   
   pulseRing: {
     position: 'absolute',
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: BUTTON_SIZE + 24,
+    height: BUTTON_SIZE + 24,
+    borderRadius: (BUTTON_SIZE + 24) / 2,
     backgroundColor: theme.colors.primary[100],
     opacity: 0.3,
   },
@@ -166,38 +220,46 @@ const styles = StyleSheet.create({
   },
   
   button: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: BUTTON_SIZE,
+    height: BUTTON_SIZE,
+    borderRadius: BUTTON_SIZE / 2,
     overflow: 'hidden',
     ...theme.shadows.lg,
+    // Enhanced shadow for better visibility
+    shadowColor: theme.colors.primary[600],
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
   },
   
-  gradient: {
+  buttonInner: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    backgroundColor: theme.colors.primary[500],
   },
   
   sparkle: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 10,
+    right: 10,
   },
   
   badge: {
     position: 'absolute',
-    top: -4,
-    right: -4,
+    top: -6,
+    right: -6,
     backgroundColor: theme.colors.error[500],
     borderRadius: 12,
-    minWidth: 24,
-    height: 24,
+    minWidth: 22,
+    height: 22,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: theme.colors.white,
+    ...theme.shadows.sm,
   },
   
   badgeText: {
@@ -205,16 +267,31 @@ const styles = StyleSheet.create({
     color: theme.colors.white,
     fontWeight: theme.typography.fontWeight.bold,
     fontSize: 10,
+    paddingHorizontal: 4,
   },
   
   tooltip: {
     position: 'absolute',
-    top: 70,
+    bottom: BUTTON_SIZE + 12,
     backgroundColor: theme.colors.gray[800],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
     borderRadius: theme.borderRadius.md,
-    opacity: 0, // Initially hidden, can be shown on long press
+    ...theme.shadows.md,
+  },
+  
+  tooltipArrow: {
+    position: 'absolute',
+    bottom: -6,
+    alignSelf: 'center',
+    width: 0,
+    height: 0,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderTopWidth: 6,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: theme.colors.gray[800],
   },
   
   tooltipText: {

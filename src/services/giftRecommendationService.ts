@@ -1,5 +1,6 @@
 import { generateGiftRecommendations } from './aiService';
 import { HybridRecommendationEngine, UserGiftInteraction, GiftFeatures } from './ml/collaborativeFiltering';
+import { nlpRecommendationEngine, RecommendationOutput, ExtractedFeatures } from './ml/nlpRecommendationEngine';
 import { supabase } from '../../lib/supabase';
 
 export interface GiftRecommendation {
@@ -408,5 +409,114 @@ Occasion: ${occasionType}`;
   async trackGiftSelection(userId: string, giftId: string, occasionType: string) {
     // Track for preference learning
     console.log('Gift selected:', { userId, giftId, occasionType });
+  },
+
+  /**
+   * Get NLP-based gift recommendations using the 7-step pipeline
+   * This is the primary method for natural language gift queries
+   * Returns structured JSON output as per the NLP recommendation engine spec
+   */
+  async getNLPRecommendations(userInput: string): Promise<RecommendationOutput> {
+    return nlpRecommendationEngine.processInput(userInput);
+  },
+
+  /**
+   * Get NLP-based recommendations as formatted JSON string
+   * Useful for API responses that need strict JSON format
+   */
+  async getNLPRecommendationsJSON(userInput: string): Promise<string> {
+    const output = await nlpRecommendationEngine.processInput(userInput);
+    return JSON.stringify({
+      intent: output.intent,
+      extracted_features: output.extracted_features,
+      recommendations: output.recommendations.map(r => ({
+        product_name: r.product_name,
+        category: r.category,
+        price_range: r.price_range,
+        reason: r.reason,
+        ...(r.personalization_note && { personalization_note: r.personalization_note }),
+      })),
+    }, null, 2);
+  },
+
+  /**
+   * Hybrid NLP + ML recommendations
+   * Combines NLP entity extraction with collaborative filtering for best results
+   */
+  async getHybridNLPRecommendations(
+    userId: string,
+    userInput: string
+  ): Promise<{
+    nlpOutput: RecommendationOutput;
+    giftRecommendations: GiftRecommendation[];
+  }> {
+    // Step 1: Get NLP-based recommendations
+    const nlpOutput = await this.getNLPRecommendations(userInput);
+    
+    // Step 2: Convert to context for ML-enhanced recommendations
+    const context = {
+      occasionType: nlpOutput.extracted_features.occasion,
+      budget: this.parseBudgetToNumber(nlpOutput.extracted_features.budget),
+      relationship: nlpOutput.extracted_features.recipient,
+      interests: nlpOutput.extracted_features.interests,
+    };
+    
+    // Step 3: Build a description from extracted features for ML enhancement
+    const personDescription = this.buildDescriptionFromFeatures(nlpOutput.extracted_features);
+    
+    // Step 4: Get ML-enhanced recommendations
+    const giftRecommendations = await this.getMLEnhancedRecommendations(
+      userId,
+      personDescription,
+      context
+    );
+    
+    return {
+      nlpOutput,
+      giftRecommendations,
+    };
+  },
+
+  /**
+   * Parse budget string to number
+   */
+  parseBudgetToNumber(budget: string): number {
+    const budgetMap: Record<string, number> = {
+      very_low: 500,
+      low: 1000,
+      medium: 3000,
+      high: 7000,
+      premium: 15000,
+    };
+    return budgetMap[budget] || 3000;
+  },
+
+  /**
+   * Build natural language description from extracted features
+   */
+  buildDescriptionFromFeatures(features: ExtractedFeatures): string {
+    const parts: string[] = [];
+    
+    if (features.recipient) {
+      parts.push(`Gift for my ${features.recipient.replace('_', ' ')}`);
+    }
+    
+    if (features.occasion) {
+      parts.push(`for ${features.occasion.replace('_', ' ')}`);
+    }
+    
+    if (features.interests.length > 0) {
+      parts.push(`who loves ${features.interests.join(', ')}`);
+    }
+    
+    if (features.emotion) {
+      parts.push(`looking for something ${features.emotion}`);
+    }
+    
+    if (features.budget) {
+      parts.push(`budget: ${features.budget}`);
+    }
+    
+    return parts.join(' ') || 'Looking for gift recommendations';
   },
 };

@@ -12,6 +12,16 @@ export {
   type GiftFeatures,
 } from './collaborativeFiltering';
 
+// Gift Interaction Tracking
+export {
+  giftInteractionService,
+  type InteractionType,
+  type GiftInteractionInput,
+} from './giftInteractionService';
+
+// ML Seed Data Service
+export { mlSeedDataService } from './seedDataService';
+
 // Smart Reminder Optimization
 export {
   SmartReminderOptimizer,
@@ -53,3 +63,29 @@ export {
   type IntentRecognitionResult,
   type MLEnhancedResponse,
 } from './integratedMLAssistant';
+
+// Enhanced NLP Service
+export {
+  enhancedNLPService,
+  type NLPResult,
+  type Entity,
+  type ConversationContext,
+} from './enhancedNLPService';
+
+// ML Feedback Service
+export {
+  mlFeedbackService,
+  type RecommendationFeedback,
+  type FeedbackType,
+  type ModelWeights,
+} from './feedbackService';
+
+// NLP Recommendation Engine
+export {
+  nlpRecommendationEngine,
+  getRecommendations,
+  getRecommendationsJSON,
+  type ExtractedFeatures,
+  type ProductRecommendation,
+  type RecommendationOutput,
+} from './nlpRecommendationEngine';

@@ -79,7 +79,13 @@ export interface EventPlanningRecommendation {
   }[];
   tips: string[];
   warnings: string[];
+  confidence: number;
+  cachedAt?: string;
 }
+
+// Cache for recommendations to avoid redundant API calls
+const recommendationCache = new Map<string, { data: EventPlanningRecommendation; timestamp: number }>();
+const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 
 export class EventPlanningIntelligence {
   /**
@@ -97,6 +103,14 @@ export class EventPlanningIntelligence {
       relationship?: string;
     }
   ): Promise<EventPlanningRecommendation> {
+    // Check cache first
+    const cacheKey = this.getCacheKey(eventType, occasionDetails);
+    const cached = recommendationCache.get(cacheKey);
+    
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+      return { ...cached.data, cachedAt: new Date(cached.timestamp).toISOString() };
+    }
+    
     try {
       const prompt = this.buildEventPlanningPrompt(eventType, occasionDetails);
       
@@ -107,10 +121,50 @@ export class EventPlanningIntelligence {
       // Parse the AI response
       const planningData = this.parseEventPlanningResponse(response.message, eventType, occasionDetails);
       
+      // Cache the result
+      recommendationCache.set(cacheKey, {
+        data: planningData,
+        timestamp: Date.now(),
+      });
+      
+      // Store in database for analytics
+      this.storeRecommendation(eventType, occasionDetails, planningData);
+      
       return planningData;
     } catch (error) {
       console.error('Error generating event plan:', error);
       return this.getFallbackEventPlan(eventType, occasionDetails);
+    }
+  }
+  
+  /**
+   * Generate cache key for recommendations
+   */
+  private static getCacheKey(eventType: string, details: any): string {
+    return `${eventType}-${details.guestCount || 0}-${details.budget || 0}-${details.location || ''}`;
+  }
+  
+  /**
+   * Store recommendation in database for analytics
+   */
+  private static async storeRecommendation(
+    eventType: string,
+    details: any,
+    recommendation: EventPlanningRecommendation
+  ): Promise<void> {
+    try {
+      if (!supabase) return;
+      
+      await supabase.from('event_recommendations').insert({
+        event_type: eventType,
+        occasion_details: details,
+        recommendations: recommendation,
+        confidence_score: recommendation.confidence,
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days
+      });
+    } catch (error) {
+      // Non-critical, ignore
     }
   }
 
@@ -212,6 +266,17 @@ Format your response clearly with sections and bullet points.`;
     // Extract warnings
     const warnings = this.extractWarnings(response);
     
+    // Calculate confidence based on how much we could parse
+    const confidence = this.calculateConfidence({
+      themes,
+      locations,
+      decorations,
+      returnGifts,
+      timeline,
+      tips,
+      warnings,
+    });
+    
     return {
       eventType,
       occasionDetails: details,
@@ -226,7 +291,28 @@ Format your response clearly with sections and bullet points.`;
       budgetBreakdown,
       tips,
       warnings,
+      confidence,
     };
+  }
+  
+  /**
+   * Calculate confidence score based on parsing success
+   */
+  private static calculateConfidence(parsed: any): number {
+    let score = 0;
+    let total = 0;
+    
+    if (parsed.themes.length > 0) { score += 15; } total += 15;
+    if (parsed.themes.length >= 3) { score += 10; } total += 10;
+    if (parsed.locations.length > 0) { score += 15; } total += 15;
+    if (parsed.decorations.length > 0) { score += 10; } total += 10;
+    if (parsed.returnGifts.length > 0) { score += 10; } total += 10;
+    if (parsed.timeline.length > 0) { score += 15; } total += 15;
+    if (parsed.tips.length > 0) { score += 10; } total += 10;
+    if (parsed.warnings.length > 0) { score += 5; } total += 5;
+    if (parsed.themes.some((t: any) => t.description.length > 20)) { score += 10; } total += 10;
+    
+    return Math.round((score / total) * 100);
   }
 
   /**
@@ -652,7 +738,32 @@ Format your response clearly with sections and bullet points.`;
       budgetBreakdown: this.extractBudgetBreakdown('', details.budget),
       tips: this.getDefaultTips(),
       warnings: this.getDefaultWarnings(),
+      confidence: 50, // Lower confidence for fallback
     };
+  }
+  
+  /**
+   * Clear recommendation cache
+   */
+  static clearCache(): void {
+    recommendationCache.clear();
+  }
+  
+  /**
+   * Get cached recommendation if available
+   */
+  static getCachedRecommendation(
+    eventType: string,
+    details: any
+  ): EventPlanningRecommendation | null {
+    const cacheKey = this.getCacheKey(eventType, details);
+    const cached = recommendationCache.get(cacheKey);
+    
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+      return { ...cached.data, cachedAt: new Date(cached.timestamp).toISOString() };
+    }
+    
+    return null;
   }
 }
 

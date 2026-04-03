@@ -139,6 +139,11 @@ const PersonalizedGiftScreen: React.FC = () => {
   const renderNLPInsights = () => {
     if (!nlpAnalysis) return null;
 
+    const semanticInsights = nlpAnalysis.semanticInsights;
+    const extractedEntities = nlpAnalysis.extractedEntities;
+    const interests = extractedEntities?.interests;
+    const personalityTraits = extractedEntities?.personalityTraits;
+
     return (
       <Card style={styles.analysisCard}>
         <View style={styles.analysisHeader}>
@@ -146,36 +151,36 @@ const PersonalizedGiftScreen: React.FC = () => {
           <Text style={styles.analysisTitle}>AI Analysis</Text>
         </View>
         
-        {nlpAnalysis.semanticInsights && (
-          <Text style={styles.insightText}>{String(nlpAnalysis.semanticInsights)}</Text>
+        {semanticInsights != null && String(semanticInsights).length > 0 && (
+          <Text style={styles.insightText}>{String(semanticInsights)}</Text>
         )}
 
-        {nlpAnalysis.extractedEntities && (
+        {extractedEntities != null && (
           <View style={styles.entitiesContainer}>
-            {nlpAnalysis.extractedEntities.interests && nlpAnalysis.extractedEntities.interests.length > 0 && (
+            {Array.isArray(interests) && interests.length > 0 && (
               <View style={styles.entityRow}>
                 <Text style={styles.entityLabel}>Interests:</Text>
                 <View style={styles.entityTags}>
-                  {nlpAnalysis.extractedEntities.interests
+                  {interests
                     .filter((interest): interest is string => typeof interest === 'string' && interest.length > 0)
                     .map((interest, idx) => (
                       <View key={idx} style={styles.entityTag}>
-                        <Text style={styles.entityTagText}>{interest}</Text>
+                        <Text style={styles.entityTagText}>{String(interest)}</Text>
                       </View>
                     ))}
                 </View>
               </View>
             )}
             
-            {nlpAnalysis.extractedEntities.personalityTraits && nlpAnalysis.extractedEntities.personalityTraits.length > 0 && (
+            {Array.isArray(personalityTraits) && personalityTraits.length > 0 && (
               <View style={styles.entityRow}>
                 <Text style={styles.entityLabel}>Personality:</Text>
                 <View style={styles.entityTags}>
-                  {nlpAnalysis.extractedEntities.personalityTraits
+                  {personalityTraits
                     .filter((trait): trait is string => typeof trait === 'string' && trait.length > 0)
                     .map((trait, idx) => (
                       <View key={idx} style={styles.entityTag}>
-                        <Text style={styles.entityTagText}>{trait}</Text>
+                        <Text style={styles.entityTagText}>{String(trait)}</Text>
                       </View>
                     ))}
                 </View>
@@ -189,6 +194,14 @@ const PersonalizedGiftScreen: React.FC = () => {
 
   const renderGiftCard = (item: GiftRecommendation, index: number) => {
     const matchPercentage = item.matchScore ? Math.round((item.matchScore / 50) * 100) : 0;
+    
+    // Safely extract breakdown values with proper defaults
+    const breakdown = item.relevanceBreakdown || {};
+    const interestsMatch = Number(breakdown.interestsMatch) || 0;
+    const personalityFit = Number(breakdown.personalityFit) || 0;
+    const relationshipAppropriate = Number(breakdown.relationshipAppropriate) || 0;
+    const occasionSuitable = breakdown.occasionSuitable !== undefined ? Number(breakdown.occasionSuitable) : undefined;
+    const budgetAligned = breakdown.budgetAligned !== undefined ? Number(breakdown.budgetAligned) : undefined;
 
     return (
       <Card key={item.id || `gift-${index}`} style={styles.giftCard}>
@@ -197,14 +210,14 @@ const PersonalizedGiftScreen: React.FC = () => {
             <View style={styles.rankBadge}>
               <Text style={styles.rankNumber}>#{index + 1}</Text>
             </View>
-            {!!item.matchScore && (
+            {item.matchScore != null && item.matchScore > 0 && (
               <View style={styles.matchScoreBadge}>
                 <Ionicons name="star" size={12} color={theme.colors.warning[500]} />
                 <Text style={styles.matchScoreText}>{matchPercentage}% Match</Text>
               </View>
             )}
           </View>
-          {item.category && (
+          {item.category != null && String(item.category).length > 0 && (
             <View style={styles.categoryBadge}>
               <Text style={styles.categoryBadgeText}>{String(item.category)}</Text>
             </View>
@@ -215,14 +228,14 @@ const PersonalizedGiftScreen: React.FC = () => {
           <Text style={styles.giftName}>{String(item.name || 'Gift')}</Text>
           <Text style={styles.giftDescription}>{String(item.description || 'No description available')}</Text>
 
-          {item.reasoning && (
+          {item.reasoning != null && String(item.reasoning).length > 0 && (
             <View style={styles.reasoningContainer}>
               <Ionicons name="bulb" size={16} color={theme.colors.primary[500]} />
-              <Text style={styles.reasoningText}>{String(item.reasoning || '')}</Text>
+              <Text style={styles.reasoningText}>{String(item.reasoning)}</Text>
             </View>
           )}
 
-          {item.relevanceBreakdown && (
+          {item.relevanceBreakdown != null && (
             <View style={styles.breakdownContainer}>
               <Text style={styles.breakdownTitle}>Match Breakdown:</Text>
               <View style={styles.breakdownRow}>
@@ -231,11 +244,11 @@ const PersonalizedGiftScreen: React.FC = () => {
                   <View 
                     style={[
                       styles.scoreFill, 
-                      { width: `${(item.relevanceBreakdown.interestsMatch ?? 0) * 10}%`, backgroundColor: theme.colors.success[500] }
+                      { width: `${interestsMatch * 10}%`, backgroundColor: theme.colors.success[500] }
                     ]} 
                   />
                 </View>
-                <Text style={styles.scoreText}>{item.relevanceBreakdown.interestsMatch ?? 0}/10</Text>
+                <Text style={styles.scoreText}>{interestsMatch}/10</Text>
               </View>
               <View style={styles.breakdownRow}>
                 <Text style={styles.breakdownLabel}>Personality:</Text>
@@ -243,11 +256,11 @@ const PersonalizedGiftScreen: React.FC = () => {
                   <View 
                     style={[
                       styles.scoreFill, 
-                      { width: `${(item.relevanceBreakdown.personalityFit ?? 0) * 10}%`, backgroundColor: theme.colors.primary[500] }
+                      { width: `${personalityFit * 10}%`, backgroundColor: theme.colors.primary[500] }
                     ]} 
                   />
                 </View>
-                <Text style={styles.scoreText}>{item.relevanceBreakdown.personalityFit ?? 0}/10</Text>
+                <Text style={styles.scoreText}>{personalityFit}/10</Text>
               </View>
               <View style={styles.breakdownRow}>
                 <Text style={styles.breakdownLabel}>Relationship:</Text>
@@ -255,38 +268,38 @@ const PersonalizedGiftScreen: React.FC = () => {
                   <View 
                     style={[
                       styles.scoreFill, 
-                      { width: `${(item.relevanceBreakdown.relationshipAppropriate ?? 0) * 10}%`, backgroundColor: theme.colors.primary[400] }
+                      { width: `${relationshipAppropriate * 10}%`, backgroundColor: theme.colors.primary[400] }
                     ]} 
                   />
                 </View>
-                <Text style={styles.scoreText}>{item.relevanceBreakdown.relationshipAppropriate ?? 0}/10</Text>
+                <Text style={styles.scoreText}>{relationshipAppropriate}/10</Text>
               </View>
-              {item.relevanceBreakdown.occasionSuitable !== undefined && (
+              {occasionSuitable !== undefined && (
                 <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>Occasion:</Text>
                   <View style={styles.scoreBar}>
                     <View 
                       style={[
                         styles.scoreFill, 
-                        { width: `${(item.relevanceBreakdown.occasionSuitable ?? 0) * 10}%`, backgroundColor: theme.colors.primary[300] }
+                        { width: `${occasionSuitable * 10}%`, backgroundColor: theme.colors.primary[300] }
                       ]} 
                     />
                   </View>
-                  <Text style={styles.scoreText}>{item.relevanceBreakdown.occasionSuitable ?? 0}/10</Text>
+                  <Text style={styles.scoreText}>{occasionSuitable}/10</Text>
                 </View>
               )}
-              {item.relevanceBreakdown.budgetAligned !== undefined && (
+              {budgetAligned !== undefined && (
                 <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>Budget:</Text>
                   <View style={styles.scoreBar}>
                     <View 
                       style={[
                         styles.scoreFill, 
-                        { width: `${(item.relevanceBreakdown.budgetAligned ?? 0) * 10}%`, backgroundColor: theme.colors.success[400] }
+                        { width: `${budgetAligned * 10}%`, backgroundColor: theme.colors.success[400] }
                       ]} 
                     />
                   </View>
-                  <Text style={styles.scoreText}>{item.relevanceBreakdown.budgetAligned ?? 0}/10</Text>
+                  <Text style={styles.scoreText}>{budgetAligned}/10</Text>
                 </View>
               )}
             </View>

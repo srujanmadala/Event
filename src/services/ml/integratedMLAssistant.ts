@@ -10,6 +10,8 @@ import { SmartReminderService } from '../ml/smartReminderOptimization';
 import { VendorMLService } from '../ml/vendorRankingEngine';
 import { BudgetMLService } from '../ml/budgetPrediction';
 import { PreferenceLearningService } from '../ml/userPreferenceLearning';
+import { enhancedNLPService, NLPResult, Entity } from '../ml/enhancedNLPService';
+import { nlpRecommendationEngine } from '../ml/nlpRecommendationEngine';
 
 export interface IntentRecognitionResult {
   intent: 
@@ -18,8 +20,10 @@ export interface IntentRecognitionResult {
     | 'gift_recommendation'
     | 'budget_planning'
     | 'set_reminder'
+    | 'check_status'
     | 'general_question'
-    | 'greeting';
+    | 'greeting'
+    | 'help';
   entities: {
     eventType?: string;
     date?: string;
@@ -29,8 +33,13 @@ export interface IntentRecognitionResult {
     vendorCategory?: string;
     recipientDetails?: string;
     taskType?: string;
+    relationship?: string;
+    age?: number;
   };
   confidence: number;
+  sentiment?: 'positive' | 'neutral' | 'negative';
+  requiresFollowUp?: boolean;
+  suggestedFollowUp?: string;
 }
 
 export interface MLEnhancedResponse {
@@ -60,13 +69,22 @@ export class IntegratedMLAssistant {
     conversationHistory: ChatMessage[] = []
   ): Promise<MLEnhancedResponse> {
     try {
-      // Step 1: Recognize intent and extract entities
-      const intent = await this.recognizeIntent(userMessage);
+      // Step 1: Recognize intent and extract entities using Enhanced NLP
+      const intent = await this.recognizeIntent(userId, userMessage);
       
-      // Step 2: Get user preference profile for personalization
+      // Step 2: Check if we need to ask for clarification
+      if (intent.requiresFollowUp && intent.confidence < 0.7) {
+        return {
+          message: intent.suggestedFollowUp || 'Could you provide more details?',
+          intent: intent.intent,
+          suggestions: this.getQuickSuggestions(intent.intent),
+        };
+      }
+      
+      // Step 3: Get user preference profile for personalization
       const userProfile = await PreferenceLearningService.buildUserProfile(userId);
       
-      // Step 3: Process based on intent with ML enhancements
+      // Step 4: Process based on intent with ML enhancements
       let response: MLEnhancedResponse;
       
       switch (intent.intent) {
@@ -79,7 +97,7 @@ export class IntegratedMLAssistant {
           break;
         
         case 'gift_recommendation':
-          response = await this.handleGiftRecommendation(userId, intent);
+          response = await this.handleGiftRecommendation(userId, intent, userMessage);
           break;
         
         case 'budget_planning':
@@ -90,25 +108,43 @@ export class IntegratedMLAssistant {
           response = await this.handleReminderCreation(userId, intent);
           break;
         
+        case 'greeting':
+          response = await this.handleGreeting(userProfile);
+          break;
+        
+        case 'help':
+          response = await this.handleHelp();
+          break;
+        
+        case 'check_status':
+          response = await this.handleStatusCheck(userId, intent);
+          break;
+        
         default:
           response = await this.handleGeneralQuery(userMessage, conversationHistory);
       }
       
-      // Step 4: Add ML insights
+      // Step 5: Add ML insights
       response.mlInsights = {
+        ...response.mlInsights,
         userCluster: userProfile.clusterName,
         personalizedTip: this.getPersonalizedTip(userProfile),
       };
       
-      // Step 5: Track interaction for learning
+      // Step 6: Track interaction for learning
       await PreferenceLearningService.updatePreferences(userId, {
         type: 'search_performed',
         data: {
           query: userMessage,
           intent: intent.intent,
+          confidence: intent.confidence,
+          sentiment: intent.sentiment,
           timestamp: new Date().toISOString(),
         },
       });
+      
+      // Step 7: Update NLP context with assistant response
+      enhancedNLPService.updateContextWithResponse(userId, response.message);
       
       return response;
     } catch (error) {
@@ -124,82 +160,181 @@ export class IntegratedMLAssistant {
       };
     }
   }
-
+  
   /**
-   * Recognize user intent using NLP
+   * Get quick suggestions based on intent
    */
-  private static async recognizeIntent(userMessage: string): Promise<IntentRecognitionResult> {
-    const lowercaseMessage = userMessage.toLowerCase();
-    
-    // Pattern matching for intent recognition
-    const intentPatterns = {
-      plan_event: /\b(plan|organize|create|arrange|host)\b.*\b(event|party|celebration|wedding|birthday|anniversary)\b/,
-      find_vendor: /\b(find|search|look for|need|recommend)\b.*\b(vendor|caterer|photographer|decorator|venue|florist)\b/,
-      gift_recommendation: /\b(gift|present|recommend|suggest|buy|purchase)\b.*\b(for|ideas|suggestion)\b/,
-      budget_planning: /\b(budget|cost|expense|money|afford|price)\b/,
-      set_reminder: /\b(remind|reminder|notify|alert)\b/,
-      greeting: /^(hi|hello|hey|good morning|good evening)/,
+  private static getQuickSuggestions(intent: string): string[] {
+    const suggestions: Record<string, string[]> = {
+      plan_event: ['Birthday party', 'Wedding', 'Anniversary celebration', 'Corporate event'],
+      find_vendor: ['Caterers', 'Photographers', 'Venues', 'Decorators'],
+      gift_recommendation: ['For mom', 'For dad', 'For friend', 'Under $50'],
+      budget_planning: ['Budget under $5000', 'Premium event', 'Cost breakdown'],
+      set_reminder: ['Remind tomorrow', 'Remind next week', 'Set recurring reminder'],
     };
     
-    let detectedIntent: IntentRecognitionResult['intent'] = 'general_question';
-    let confidence = 0.5;
+    return suggestions[intent] || ['Plan an event', 'Find vendors', 'Get gift ideas'];
+  }
+  
+  /**
+   * Handle greeting messages
+   */
+  private static async handleGreeting(userProfile: any): Promise<MLEnhancedResponse> {
+    const greetings = [
+      `Hello! 👋 I'm your AI event planning assistant. How can I help you today?`,
+      `Hi there! Ready to help you plan something amazing. What would you like to do?`,
+      `Hey! Great to see you. I can help with event planning, finding vendors, gift recommendations, and more!`,
+    ];
     
-    for (const [intent, pattern] of Object.entries(intentPatterns)) {
-      if (pattern.test(lowercaseMessage)) {
-        detectedIntent = intent as IntentRecognitionResult['intent'];
-        confidence = 0.8;
-        break;
-      }
-    }
-    
-    // Extract entities
-    const entities: IntentRecognitionResult['entities'] = {};
-    
-    // Event type extraction
-    const eventTypes = ['birthday', 'wedding', 'anniversary', 'corporate', 'graduation', 'baby shower'];
-    eventTypes.forEach(type => {
-      if (lowercaseMessage.includes(type)) {
-        entities.eventType = type;
-      }
-    });
-    
-    // Number extraction (guest count or budget)
-    const numbers = userMessage.match(/\b(\d+)\b/g);
-    if (numbers) {
-      const num = parseInt(numbers[0]);
-      if (num > 1000) {
-        entities.budget = num;
-      } else if (num > 0) {
-        entities.guestCount = num;
-      }
-    }
-    
-    // Budget extraction with $ or currency mention
-    const budgetMatch = userMessage.match(/\$(\d+(?:,\d{3})*(?:\.\d{2})?)/);
-    if (budgetMatch) {
-      entities.budget = parseFloat(budgetMatch[1].replace(/,/g, ''));
-    }
-    
-    // Date extraction (simple patterns)
-    const datePatterns = ['next week', 'next month', 'this weekend', 'tomorrow'];
-    datePatterns.forEach(pattern => {
-      if (lowercaseMessage.includes(pattern)) {
-        entities.date = pattern;
-      }
-    });
-    
-    // Vendor category extraction
-    const vendorCategories = ['caterer', 'photographer', 'venue', 'decorator', 'florist', 'dj', 'baker'];
-    vendorCategories.forEach(category => {
-      if (lowercaseMessage.includes(category)) {
-        entities.vendorCategory = category;
-      }
-    });
+    const message = greetings[Math.floor(Math.random() * greetings.length)];
     
     return {
-      intent: detectedIntent,
+      message,
+      intent: 'greeting',
+      suggestions: [
+        'Plan an event',
+        'Find vendors',
+        'Recommend gifts',
+        'Help with budget',
+      ],
+    };
+  }
+  
+  /**
+   * Handle help requests
+   */
+  private static async handleHelp(): Promise<MLEnhancedResponse> {
+    const message = `I'm your AI-powered event planning assistant! Here's what I can help you with:
+
+🎉 **Plan Events** - Create birthday parties, weddings, corporate events, and more
+🏪 **Find Vendors** - Search for caterers, photographers, venues, decorators
+🎁 **Gift Recommendations** - Get personalized gift ideas for anyone
+💰 **Budget Planning** - Estimate costs and optimize your budget
+⏰ **Smart Reminders** - Set intelligent reminders for tasks
+📊 **Track Progress** - Check status of your event planning
+
+Just tell me what you need in natural language, like:
+- "Plan a birthday party for 50 guests"
+- "Find photographers in my area under $2000"
+- "Suggest gifts for my mom who loves gardening"`;
+
+    return {
+      message,
+      intent: 'help',
+      suggestions: [
+        'Plan a birthday party',
+        'Find vendors near me',
+        'Recommend a gift',
+        'Help with budget',
+      ],
+    };
+  }
+  
+  /**
+   * Handle status check requests
+   */
+  private static async handleStatusCheck(
+    userId: string,
+    intent: IntentRecognitionResult
+  ): Promise<MLEnhancedResponse> {
+    // This would integrate with event tracking service
+    const message = `Here's a quick status update:
+
+📋 **Active Events**: Check your dashboard for current events
+✅ **Completed Tasks**: View in your checklist
+🔔 **Upcoming Reminders**: Check notifications
+
+Would you like me to show details for a specific event?`;
+
+    return {
+      message,
+      intent: 'check_status',
+      suggestions: [
+        'Show my events',
+        'View upcoming tasks',
+        'Check reminders',
+      ],
+    };
+  }
+
+  /**
+   * Recognize user intent using Enhanced NLP Service
+   */
+  private static async recognizeIntent(userId: string, userMessage: string): Promise<IntentRecognitionResult> {
+    // Use the enhanced NLP service for semantic understanding
+    const nlpResult = enhancedNLPService.processMessage(userId, userMessage);
+    
+    // Convert NLP entities to our format
+    const entities: IntentRecognitionResult['entities'] = {};
+    
+    nlpResult.entities.forEach((entity: Entity) => {
+      switch (entity.type) {
+        case 'eventType':
+          entities.eventType = entity.normalizedValue || entity.value;
+          break;
+        case 'vendorCategory':
+          entities.vendorCategory = entity.normalizedValue || entity.value;
+          break;
+        case 'budget':
+          entities.budget = entity.normalizedValue || entity.value;
+          break;
+        case 'guestCount':
+          entities.guestCount = entity.normalizedValue || entity.value;
+          break;
+        case 'date':
+          entities.date = entity.normalizedValue || entity.value;
+          break;
+        case 'location':
+          entities.location = entity.normalizedValue || entity.value;
+          break;
+        case 'relationship':
+          entities.relationship = entity.normalizedValue || entity.value;
+          break;
+        case 'age':
+          entities.age = entity.normalizedValue || entity.value;
+          break;
+      }
+    });
+    
+    // Map NLP intent to our intent types
+    let intent: IntentRecognitionResult['intent'] = 'general_question';
+    
+    switch (nlpResult.intent) {
+      case 'plan_event':
+        intent = 'plan_event';
+        break;
+      case 'find_vendor':
+        intent = 'find_vendor';
+        break;
+      case 'gift_recommendation':
+        intent = 'gift_recommendation';
+        break;
+      case 'budget_planning':
+        intent = 'budget_planning';
+        break;
+      case 'set_reminder':
+        intent = 'set_reminder';
+        break;
+      case 'check_status':
+        intent = 'check_status';
+        break;
+      case 'greeting':
+        intent = 'greeting';
+        break;
+      case 'help':
+        intent = 'help';
+        break;
+      default:
+        intent = 'general_question';
+    }
+    
+    return {
+      intent,
       entities,
-      confidence,
+      confidence: nlpResult.confidence,
+      sentiment: nlpResult.sentiment,
+      requiresFollowUp: nlpResult.requiresFollowUp,
+      suggestedFollowUp: nlpResult.suggestedFollowUp,
     };
   }
 
@@ -328,12 +463,74 @@ Would you like me to:
   }
 
   /**
-   * Handle gift recommendations
+   * Handle gift recommendations - uses NLP Recommendation Engine
    */
   private static async handleGiftRecommendation(
     userId: string,
-    intent: IntentRecognitionResult
+    intent: IntentRecognitionResult,
+    originalMessage?: string
   ): Promise<MLEnhancedResponse> {
+    // Check if we have enough info to generate recommendations
+    const hasSubstantialInfo = 
+      intent.entities.recipientDetails || 
+      intent.entities.relationship ||
+      intent.entities.age ||
+      intent.entities.budget ||
+      (originalMessage && originalMessage.length > 30);
+    
+    if (hasSubstantialInfo && originalMessage) {
+      try {
+        // Use the NLP Recommendation Engine for detailed analysis
+        const nlpResult = await nlpRecommendationEngine.processInput(originalMessage);
+        
+        if (nlpResult.recommendations.length > 0) {
+          const features = nlpResult.extracted_features;
+          let message = `🎁 **Gift Recommendations**\n\n`;
+          
+          // Show extracted understanding
+          message += `**I understood:**\n`;
+          if (features.occasion) message += `• Occasion: ${features.occasion.replace('_', ' ')}\n`;
+          if (features.recipient) message += `• For: ${features.recipient.replace('_', ' ')}\n`;
+          if (features.budget) message += `• Budget: ${features.budget}\n`;
+          if (features.interests.length > 0) message += `• Interests: ${features.interests.join(', ')}\n`;
+          if (features.emotion) message += `• Vibe: ${features.emotion}\n`;
+          if (features.urgency) message += `• Urgency: ${features.urgency}\n`;
+          
+          message += `\n**Top Recommendations:**\n`;
+          
+          nlpResult.recommendations.slice(0, 5).forEach((rec, i) => {
+            message += `\n${i + 1}. **${rec.product_name}** (${rec.category})\n`;
+            message += `   💰 ${rec.price_range}\n`;
+            message += `   ${rec.reason}\n`;
+            if (rec.personalization_note) {
+              message += `   ✨ *${rec.personalization_note}*\n`;
+            }
+          });
+          
+          return {
+            message,
+            intent: 'gift_recommendation',
+            actions: [
+              {
+                type: 'show_gifts',
+                label: 'Browse these gifts',
+                data: { recommendations: nlpResult.recommendations },
+              },
+            ],
+            suggestions: [
+              'Show me more options',
+              'Something cheaper',
+              'More personalized gifts',
+            ],
+          };
+        }
+      } catch (error) {
+        console.error('Error processing gift recommendation:', error);
+        // Fall through to default prompt
+      }
+    }
+    
+    // Not enough info - ask for more details
     const message = `I'd love to help you find the perfect gift! Tell me about the person:
 
 - What's their age?
